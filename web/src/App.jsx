@@ -463,7 +463,7 @@ export default function App() {
               {step === "from" && (
                 <>
                   <div className="planner-intro">
-                    <p className="planner-intro-title">Get around KL on foot, by train or by Grab</p>
+                    <p className="planner-intro-title">Get around on foot, by bus, train or Grab</p>
                     <p className="planner-intro-sub">Three quick questions. We mix walking, trains, buses and rides, keep you under cover when rain is coming, and show the price.</p>
                   </div>
                   <PlaceField

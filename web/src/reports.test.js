@@ -6,14 +6,16 @@ import {
 import { DEFAULT_PREFS } from "./prefs.js";
 
 describe("report types", () => {
-  it("has the four labels", () => {
+  it("has the five labels", () => {
     expect(REPORT_TYPES.map((t) => [t.value, t.label])).toEqual([
       ["blocked", "Blocked path"],
       ["no_sidewalk", "No sidewalk"],
       ["no_shelter", "No shelter"],
       ["unsafe", "Feels unsafe"],
+      ["flooded", "Flooded / pools water"],
     ]);
-    expect(new Set(REPORT_TYPES.map((t) => t.symbol)).size).toBe(4);
+    expect(new Set(REPORT_TYPES.map((t) => t.symbol)).size).toBe(5);
+    expect(reportType("flooded").tone).toBe("water");
   });
   it("aria label", () => {
     expect(reportAria({ type: "blocked" })).toBe("Report: Blocked path");

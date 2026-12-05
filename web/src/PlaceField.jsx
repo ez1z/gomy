@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { searchPlaces } from "./api.js";
 import { inServiceArea, MSG_OUTSIDE } from "./geo.js";
 import { suggestPlaces } from "./places.js";
+import { isSavedPlace, loadSaved, setSaved } from "./saved.js";
 
 const MSG_NONE = "No place found. Try another name or pick it on the map.";
 
@@ -10,6 +11,12 @@ const PIN = (
 );
 const TRAIN = (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="6" y="4" width="12" height="13" rx="3" /><path d="M9 17l-1 2M15 17l1 2M9 9h6" /></svg>
+);
+const HOME = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7M6 9.5V20h12V9.5" /></svg>
+);
+const CAMPUS = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9l9-5 9 5-9 5-9-5ZM7 11.2V16c2.8 2 7.2 2 10 0v-4.8" /></svg>
 );
 const SEARCH = (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
@@ -25,6 +32,8 @@ export default function PlaceField({ label, question, value, onChange, picking, 
   const [results, setResults] = useState([]);
   const [message, setMessage] = useState("");
   const counter = useRef(0);
+  const [saved, setSavedPlaces] = useState(loadSaved);
+  const [savedMsg, setSavedMsg] = useState("");
 
   // Keep the box in step when the place is set from outside (demo, swap, map, clear).
   useEffect(() => {
@@ -33,6 +42,7 @@ export default function PlaceField({ label, question, value, onChange, picking, 
     setResults([]);
     setState("idle");
     setMessage("");
+    setSavedMsg("");
   }, [value]);
 
   useEffect(() => {
@@ -155,6 +165,16 @@ export default function PlaceField({ label, question, value, onChange, picking, 
             {state === "locating" ? "Finding you…" : "My location"}
           </button>
         )}
+        {saved.home && (
+          <button type="button" className="quick-btn" onClick={() => choose(saved.home)}>
+            {HOME}
+            Home
+          </button>
+        )}
+        <button type="button" className="quick-btn" onClick={() => choose(saved.campus)}>
+          {CAMPUS}
+          {saved.campus.name}
+        </button>
         <button type="button" className={`quick-btn${picking ? " is-on" : ""}`} aria-pressed={picking} onClick={onTogglePicking}>
           {PIN}
           {picking ? "Tap the map…" : "Pick on map"}
@@ -165,7 +185,20 @@ export default function PlaceField({ label, question, value, onChange, picking, 
         {state === "searching" && <p className="hint">Searching…</p>}
         {state === "none" && <p className="hint">{MSG_NONE}</p>}
         {picking && <p className="hint">Tap anywhere on the map to set this place.</p>}
+        {savedMsg && <p className="hint">{savedMsg}</p>}
       </div>
+      {value && !isSavedPlace(saved, value) && (
+        <button
+          type="button"
+          className="link-btn save-home"
+          onClick={() => {
+            setSavedPlaces(setSaved("home", value));
+            setSavedMsg(`Saved ${value.name} as Home on this device.`);
+          }}
+        >
+          {saved.home ? "Make this my Home" : "Save as Home"}
+        </button>
+      )}
 
       {(local.length > 0 || (showLocal && state !== "searching")) && (
         <ul className="suggest-list" aria-label="Suggestions">

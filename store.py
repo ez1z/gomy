@@ -14,11 +14,12 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-REPORT_TYPES = ("blocked", "no_sidewalk", "no_shelter", "unsafe")
+REPORT_TYPES = ("blocked", "no_sidewalk", "no_shelter", "unsafe", "flooded")
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 DEVICE_LIMIT_PER_HOUR = 5
 IP_LIMIT_PER_HOUR = 20
 TRIP_DAYS = 30
+FLOOD_HOURS = 24  # standing water drains: a flooded report stops showing after a day
 TRIP_LIMIT_PER_HOUR = 30
 VOTE_LIMIT_PER_HOUR = 60
 MAX_PIXELS = 25_000_000
@@ -277,8 +278,10 @@ def list_reports(min_lon, min_lat, max_lon, max_lat, limit=200):
     with _lock:
         rows = _db().execute(
             _REPORT_SELECT + " WHERE r.status = 'active' AND r.lat BETWEEN ? AND ?"
-            " AND r.lon BETWEEN ? AND ? ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?",
-            (min_lat, max_lat, min_lon, max_lon, limit)).fetchall()
+            " AND r.lon BETWEEN ? AND ? AND (r.type != 'flooded' OR r.created_at > ?)"
+            " ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?",
+            (min_lat, max_lat, min_lon, max_lon,
+             _iso(_now() - timedelta(hours=FLOOD_HOURS)), limit)).fetchall()
     return [_report_json(r) for r in rows]
 
 

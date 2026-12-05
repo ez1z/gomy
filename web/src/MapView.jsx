@@ -69,7 +69,7 @@ export default function MapView({
           title: reportAria(r),
           icon: L.divIcon({
             className: "rpt-marker",
-            html: `<span class="rpt-pin" aria-hidden="true">${t.symbol}</span>`,
+            html: `<span class="rpt-pin${t.tone ? ` rpt-pin-${t.tone}` : ""}" aria-hidden="true">${t.symbol}</span>`,
             iconSize: [36, 36],
             iconAnchor: [18, 18],
           }),
