@@ -432,3 +432,13 @@ def test_option_that_breaks_settings_ranks_lower():
     base = {"minutes": 40, "cost": [3, 5], "walk_km": 1.0, "legs": [{"mode": "walk"}, {"mode": "train"}]}
     worse = {**base, "breaks": ["1.9 km walk to a stop or station"]}
     assert engine.score(worse, "mix") == engine.score(base, "mix") + engine.BREAK_PENALTY_MIN
+
+
+def test_feeder_bus_a_long_walk_away_is_dropped():
+    walk = {"mode": "walk", "min": 25, "km": 2.0}
+    bus_leg = {"mode": "bus", "min": 12, "ride_min": 6}
+    train = {"mode": "train", "min": 20}
+    assert engine._pointless_feeder({"legs": [walk, bus_leg, {"mode": "walk", "min": 3}, train]})
+    assert not engine._pointless_feeder({"legs": [{**walk, "min": 5}, bus_leg, train]})
+    # a bus all the way is not a feeder
+    assert not engine._pointless_feeder({"legs": [walk, bus_leg, {"mode": "walk", "min": 3}]})

@@ -16,6 +16,12 @@ describe("bottom sheet", () => {
     expect(snapSheet(490, h, -1.2, "mid")).toBe("full");
     expect(snapSheet(80, h, 1.2, "peek")).toBe("peek");
   });
+  it("a long flick goes as far as the sheet was dragged", () => {
+    expect(snapSheet(716, h, -1.2, "peek")).toBe("full");
+    expect(snapSheet(300, h, -1.2, "peek")).toBe("mid");
+    expect(snapSheet(76, h, 1.2, "full")).toBe("peek");
+    expect(snapSheet(600, h, 1.2, "full")).toBe("mid");
+  });
   it("a tap lowers it from the middle and brings it back", () => {
     expect(tapSheet("mid")).toBe("peek");
     expect(tapSheet("peek")).toBe("mid");
