@@ -26,6 +26,11 @@ export function rainText(weather) {
   return "No rain at your start now";
 }
 
+// Rain styling applies to real rain and to the simulated demo rain.
+export function isRainy(weather) {
+  return !!(weather?.raining || weather?.simulated);
+}
+
 function rm(n) {
   return Number.isInteger(n) ? `RM${n}` : `RM${n.toFixed(2)}`;
 }

@@ -28,7 +28,7 @@ export default function MapView({
   const reportsState = useRef({ timer: null, ctrl: null, schedule: null });
 
   useEffect(() => {
-    const map = L.map(elRef.current, { zoomControl: true, attributionControl: true }).setView(KL_CENTRE, 12);
+    const map = L.map(elRef.current, { zoomControl: true, attributionControl: false }).setView(KL_CENTRE, 12);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: "© OpenStreetMap contributors",
@@ -204,5 +204,5 @@ export default function MapView({
     if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 16 });
   }, [option]);
 
-  return <div ref={elRef} className="map-region" id="map" role="region" aria-label="Map" />;
+  return <div ref={elRef} className="live-map map-region" id="map" role="region" aria-label="Map" />;
 }

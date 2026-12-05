@@ -24,3 +24,11 @@ export const DEMO_TRIPS = [
   { label: "KL Sentral to Bukit Bintang", from: SENTRAL, to: BUKIT_BINTANG },
   { label: "UM to Bukit Bintang", from: UM, to: BUKIT_BINTANG },
 ];
+
+const near = (a, b) => Math.abs(a - b) <= 1e-6;
+const samePlace = (p, q) => !!p && !!q && near(p.lat, q.lat) && near(p.lon, q.lon);
+
+// Label of the demo trip whose From and To match these places, or null.
+export function activeDemo(from, to) {
+  return DEMO_TRIPS.find((t) => samePlace(from, t.from) && samePlace(to, t.to))?.label ?? null;
+}

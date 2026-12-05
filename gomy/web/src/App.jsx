@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Preferences from "./Preferences.jsx";
 import MapView from "./MapView.jsx";
 import Options from "./Options.jsx";
@@ -8,7 +8,14 @@ import ReportDetails from "./ReportDetails.jsx";
 import { loadPrefs, savePrefs, priorityLabel, DEFAULT_PREFS } from "./prefs.js";
 import { planTrip, createTrip, getTrip } from "./api.js";
 import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.js";
-import { DEMO_TRIPS, inKlangValley, MSG_OUTSIDE } from "./geo.js";
+import { DEMO_TRIPS, activeDemo, inKlangValley, MSG_OUTSIDE } from "./geo.js";
+import { isRainy, rainText } from "./format.js";
+
+// The element that had focus before a dialog or report opened, or null.
+function currentFocus() {
+  const a = document.activeElement;
+  return a && a !== document.body ? a : null;
+}
 
 export default function App() {
   const [initial] = useState(() => loadPrefs());
@@ -16,8 +23,15 @@ export default function App() {
   // A shared link brings its own preferences, so it skips the first-visit screen.
   const [tripId] = useState(() => tripIdFromSearch(window.location.search));
   const [editing, setEditing] = useState(initial === null && !tripId);
-  const headerBtn = useRef(null);
+  const prefsOpener = useRef(null);
   const wasEditing = useRef(editing);
+
+  const [stage, setStage] = useState("home"); // home | results (journey comes in a later task)
+  const scrollRef = useRef(null);
+  const findBtn = useRef(null);
+  const resultsHeading = useRef(null);
+  const pendingFocus = useRef(null);
+  const titleId = useId();
 
   const [from, setFrom] = useState(null);
   const [to, setTo] = useState(null);
@@ -36,7 +50,7 @@ export default function App() {
   const [reportsVersion, setReportsVersion] = useState(0);
   const [share, setShare] = useState({ status: "idle", link: "", error: "" });
   const mapView = useRef({ center: null });
-  const reportBtn = useRef(null);
+  const reportOpener = useRef(null);
   const prevView = useRef("plan");
 
   // Load a shared trip once: apply its places and preferences for this session only
@@ -56,6 +70,7 @@ export default function App() {
         setPrefs(st.prefs);
         setFrom(st.from);
         setTo(st.to);
+        setStage("results");
         clearParam();
       })
       .catch((e) => {
@@ -67,19 +82,38 @@ export default function App() {
     return () => ctrl.abort();
   }, [tripId]);
 
+  // Going back to the planner: return focus to whatever opened the report, else to the stage's entry point.
   useEffect(() => {
-    if (prevView.current !== "plan" && view === "plan") reportBtn.current?.focus();
+    if (prevView.current !== "plan" && view === "plan") {
+      const el = reportOpener.current;
+      reportOpener.current = null;
+      if (el?.isConnected) el.focus();
+      else (stage === "results" ? resultsHeading : findBtn).current?.focus();
+    }
     prevView.current = view;
   }, [view]);
+
+  // Each stage change starts at the top of the panel and moves focus to the requested target.
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    const target = pendingFocus.current;
+    pendingFocus.current = null;
+    target?.focus();
+  }, [stage]);
+
+  // Without both places there is nothing to show on results.
+  useEffect(() => {
+    if (stage === "results" && (!from || !to)) setStage("home");
+  }, [from, to, stage]);
 
   useEffect(() => {
     setShare({ status: "idle", link: "", error: "" });
   }, [selected, plan.result, from, to]);
 
-  // After the dialog closes, put focus on the header button (it may not exist
-  // yet at mount on the first visit, so Preferences cannot do this alone).
+  // After the dialog closes, put focus back on the button that opened it (on a first
+  // visit there is none yet, so Preferences handles focus itself).
   useEffect(() => {
-    if (wasEditing.current && !editing) headerBtn.current?.focus();
+    if (wasEditing.current && !editing) prefsOpener.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
 
@@ -114,7 +148,17 @@ export default function App() {
     return () => ctrl.abort();
   }, [from, to, prefs, rain]);
 
-  const visible = prefs ? `Priority: ${priorityLabel(prefs.priority)}` : "";
+  const priority = prefs ? priorityLabel(prefs.priority) : "";
+  const prefsLabel = `Priority: ${priority}. Change travel preferences`;
+  const activeLabel = activeDemo(from, to);
+  // Rain line: the planned trip's weather, else the demo switch, else nothing.
+  const weather = plan.status === "done" ? plan.result?.weather : null;
+  const rainInfo = weather ?? (rain ? { simulated: true } : null);
+
+  function openPrefs(e) {
+    prefsOpener.current = e.currentTarget;
+    setEditing(true);
+  }
 
   function save(next) {
     savePrefs(next);
@@ -162,6 +206,7 @@ export default function App() {
   }
 
   function startReport() {
+    reportOpener.current = currentFocus();
     setPicking(null);
     setDetail(null);
     const c = mapView.current.center;
@@ -182,6 +227,7 @@ export default function App() {
 
   function openDetails(r) {
     if (view === "report") return;
+    if (view === "plan") reportOpener.current = currentFocus();
     setDetail(r);
     setView("details");
   }
@@ -190,129 +236,232 @@ export default function App() {
 
   return (
     <>
-      <header className="app-header" inert={editing} aria-hidden={editing || undefined}>
-        <h1 className="brand">Gomy</h1>
-        {prefs && (
-          <button
-            type="button"
-            ref={headerBtn}
-            className="btn-small"
-            aria-label={`${visible}. Change travel preferences`}
-            onClick={() => setEditing(true)}
-          >
-            {visible}
-          </button>
-        )}
-      </header>
-
-      <main className="layout" inert={editing} aria-hidden={editing || undefined}>
-        <section className="panel" aria-label="Plan your trip">
-          <div hidden={view !== "plan"}>
-          {tripError && !from && !to && <p className="field-error" role="alert">{tripError}</p>}
-          <PlaceField
-            label="From"
-            value={from}
-            onChange={(p) => setPlace("from", p)}
-            picking={picking === "from"}
-            onTogglePicking={() => togglePicking("from")}
-            showLocation
-            externalMessage={pickMsg.field === "from" ? pickMsg.text : ""}
-          />
-          <button
-            type="button"
-            className="btn-field swap"
-            disabled={!from && !to}
-            onClick={() => {
-              setFrom(to);
-              setTo(from);
-              setPicking(null);
-            }}
-          >
-            Swap
-          </button>
-          <PlaceField
-            label="To"
-            value={to}
-            onChange={(p) => setPlace("to", p)}
-            picking={picking === "to"}
-            onTogglePicking={() => togglePicking("to")}
-            externalMessage={pickMsg.field === "to" ? pickMsg.text : ""}
+      <div className="app" inert={editing} aria-hidden={editing || undefined}>
+        <div className="map-area">
+          <MapView
+            from={from}
+            to={to}
+            picking={picking}
+            onPick={onPick}
+            option={plan.result?.options?.[selected] ?? null}
+            reportPin={view === "report" ? reportPin : null}
+            onReportPin={setReportPin}
+            onViewChange={(v) => (mapView.current = v)}
+            onSelectReport={openDetails}
+            reportsVersion={reportsVersion}
           />
 
-          {(!from || !to) && (
-            <div className="demo">
-              <p className="demo-title">Or try a trip:</p>
-              <div className="chips">
-                {DEMO_TRIPS.map((t) => (
+          <div className="map-topbar">
+            {stage === "results" && from && to ? (
+              <>
+                <button
+                  type="button"
+                  className="map-back-btn"
+                  aria-label="Back to planner"
+                  onClick={() => {
+                    pendingFocus.current = findBtn.current;
+                    setStage("home");
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+                </button>
+                <div className="map-trip-pill">
+                  <span className="map-trip-pill-dot" aria-hidden="true" />
+                  <span className="map-trip-pill-text">
+                    {from.name} <span className="map-trip-arrow" aria-hidden="true">→</span> {to.name}
+                  </span>
+                </div>
+                {prefs && (
                   <button
-                    key={t.label}
                     type="button"
-                    className="chip"
+                    className="pref-summary-btn pref-summary-btn-compact"
+                    aria-label={prefsLabel}
+                    onClick={openPrefs}
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" /></svg>
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <h1 className="map-brand">
+                  <span className="map-brand-dot" aria-hidden="true" />
+                  <span className="map-brand-name">Gomy</span>
+                </h1>
+                {prefs && (
+                  <button type="button" className="pref-summary-btn" aria-label={prefsLabel} onClick={openPrefs}>
+                    <span>{priority}</span>
+                    <span className="pref-summary-sep" aria-hidden="true">·</span>
+                    <span className="pref-summary-change">change</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          <p className="map-attribution">© OpenStreetMap contributors</p>
+        </div>
+
+        <section className="panel" aria-label="Plan your trip">
+          <div className="panel-handle" aria-hidden="true" />
+          <div className="panel-scroll" ref={scrollRef}>
+            {view === "report" && (
+              <Report
+                pin={reportPin}
+                onPin={setReportPin}
+                onUseCenter={useCentre}
+                onClose={backToPlan}
+                onSent={() => {
+                  bump();
+                  setReportPin(null);
+                }}
+              />
+            )}
+            {view === "details" && detail && <ReportDetails report={detail} onClose={backToPlan} onChanged={bump} />}
+
+            <div hidden={view !== "plan" || stage !== "home"}>
+              <div className="panel-head">
+                <p className="panel-title">Plan a trip</p>
+                <p className="panel-sub">Walking, trains and e-hailing across the Klang Valley.</p>
+                {prefs?.mobility && (
+                  <div className="oku-home-pill">
+                    <span className="oku-home-pill-dot" aria-hidden="true" />
+                    Walking kept under 300 m
+                  </div>
+                )}
+              </div>
+
+              {tripError && !from && !to && <p className="field-error" role="alert">{tripError}</p>}
+
+              {rainInfo && (
+                <div className={`rain-status${isRainy(rainInfo) ? " is-raining" : ""}`}>
+                  <span className="rain-status-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2" /><path d="M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25" /></svg>
+                  </span>
+                  <span className="rain-status-text">{rainText(rainInfo)}</span>
+                  {rainInfo.simulated && <span className="rain-status-badge">Simulated</span>}
+                </div>
+              )}
+
+              <div className="place-fields">
+                <PlaceField
+                  label="From"
+                  dot="start"
+                  value={from}
+                  onChange={(p) => setPlace("from", p)}
+                  picking={picking === "from"}
+                  onTogglePicking={() => togglePicking("from")}
+                  showLocation
+                  externalMessage={pickMsg.field === "from" ? pickMsg.text : ""}
+                />
+                <div className="place-divider">
+                  <div className="place-divider-line" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className="small-btn"
+                    disabled={!from && !to}
                     onClick={() => {
-                      setFrom(t.from);
-                      setTo(t.to);
+                      setFrom(to);
+                      setTo(from);
                       setPicking(null);
                     }}
                   >
-                    {t.label}
+                    Swap
                   </button>
-                ))}
+                </div>
+                <PlaceField
+                  label="To"
+                  dot="end"
+                  value={to}
+                  onChange={(p) => setPlace("to", p)}
+                  picking={picking === "to"}
+                  onTogglePicking={() => togglePicking("to")}
+                  externalMessage={pickMsg.field === "to" ? pickMsg.text : ""}
+                />
               </div>
+
+              <p className="field-hint" aria-live="polite">
+                {picking === "from" && "Tap the map to set From"}
+                {picking === "to" && "Tap the map to set To"}
+              </p>
+
+              <div className="demo-trips">
+                <p className="demo-trips-label">Or try a trip:</p>
+                <div className="demo-chips">
+                  {DEMO_TRIPS.map((t) => {
+                    const on = activeLabel === t.label;
+                    return (
+                      <button
+                        key={t.label}
+                        type="button"
+                        className={`demo-chip${on ? " demo-chip-active" : ""}`}
+                        aria-pressed={on}
+                        onClick={() => {
+                          setFrom(t.from);
+                          setTo(t.to);
+                          setPicking(null);
+                        }}
+                      >
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="demo-switch-row">
+                <div className="demo-switch-text">
+                  <p className="demo-switch-title" id={titleId}>Pretend it's raining</p>
+                  <p className="demo-switch-sub">Demo tool only.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={rain}
+                  aria-labelledby={titleId}
+                  className="toggle"
+                  onClick={() => setRain((r) => !r)}
+                >
+                  <span className="toggle-track"><span className="toggle-thumb" /></span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                ref={findBtn}
+                className="btn-primary btn-find"
+                disabled={!from || !to}
+                onClick={() => {
+                  pendingFocus.current = resultsHeading.current;
+                  setStage("results");
+                }}
+              >
+                <span>Find routes</span>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </button>
+
+              <button type="button" className="btn-ghost btn-report" onClick={startReport}>
+                Report a problem
+              </button>
+              <p className="estimate-footnote">Prices and times are estimates, not live.</p>
             </div>
-          )}
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={rain}
-            className="switch"
-            onClick={() => setRain((r) => !r)}
-          >
-            <span className="switch-track" aria-hidden="true"><span className="switch-thumb" /></span>
-            <span>Pretend it's raining (demo)</span>
-            <span className="switch-state">{rain ? "On" : "Off"}</span>
-          </button>
-
-          <button type="button" ref={reportBtn} className="btn-field btn-report" onClick={startReport}>
-            Report a problem
-          </button>
-
-          <Options plan={plan} selected={selected} onSelect={setSelected} share={share} onShare={onShare} />
+            <div hidden={view !== "plan" || stage !== "results"}>
+              <div className="results-head">
+                <h2 className="panel-title" tabIndex={-1} ref={resultsHeading}>Route options</h2>
+              </div>
+              <Options plan={plan} selected={selected} onSelect={setSelected} share={share} onShare={onShare} />
+            </div>
           </div>
-          {view === "report" && (
-            <Report
-              pin={reportPin}
-              onPin={setReportPin}
-              onUseCenter={useCentre}
-              onClose={backToPlan}
-              onSent={() => {
-                bump();
-                setReportPin(null);
-              }}
-            />
-          )}
-          {view === "details" && detail && <ReportDetails report={detail} onClose={backToPlan} onChanged={bump} />}
         </section>
-        <MapView
-          from={from}
-          to={to}
-          picking={picking}
-          onPick={onPick}
-          option={plan.result?.options?.[selected] ?? null}
-          reportPin={view === "report" ? reportPin : null}
-          onReportPin={setReportPin}
-          onViewChange={(v) => (mapView.current = v)}
-          onSelectReport={openDetails}
-          reportsVersion={reportsVersion}
-        />
-      </main>
+      </div>
 
       {editing && (
         <Preferences
           initial={prefs}
           onSave={save}
           onCancel={prefs ? () => setEditing(false) : null}
-          returnFocusTo={headerBtn}
+          returnFocusTo={prefsOpener}
         />
       )}
     </>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_TRIPS, inKlangValley } from "./geo.js";
+import { DEMO_TRIPS, activeDemo, inKlangValley } from "./geo.js";
 
 describe("inKlangValley", () => {
   it("accepts KL and the bounds edges", () => {
@@ -31,5 +31,26 @@ describe("DEMO_TRIPS", () => {
       expect(inKlangValley(t.from.lat, t.from.lon)).toBe(true);
       expect(inKlangValley(t.to.lat, t.to.lon)).toBe(true);
     }
+  });
+});
+
+describe("activeDemo", () => {
+  const [apu, sentral] = DEMO_TRIPS;
+  it("returns the label when both places match a demo trip", () => {
+    expect(activeDemo(apu.from, apu.to)).toBe("APU to KLCC");
+    expect(activeDemo({ ...sentral.from }, { ...sentral.to })).toBe("KL Sentral to Bukit Bintang");
+  });
+  it("matches within 1e-6 on lat and lon", () => {
+    const f = { lat: apu.from.lat + 5e-7, lon: apu.from.lon - 5e-7 };
+    expect(activeDemo(f, apu.to)).toBe("APU to KLCC");
+    expect(activeDemo({ lat: apu.from.lat + 1e-5, lon: apu.from.lon }, apu.to)).toBe(null);
+  });
+  it("returns null for a reversed pair", () => {
+    expect(activeDemo(apu.to, apu.from)).toBe(null);
+  });
+  it("returns null when a place is missing", () => {
+    expect(activeDemo(null, apu.to)).toBe(null);
+    expect(activeDemo(apu.from, null)).toBe(null);
+    expect(activeDemo(null, null)).toBe(null);
   });
 });

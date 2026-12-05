@@ -4,7 +4,7 @@ import { inKlangValley, MSG_OUTSIDE } from "./geo.js";
 
 const MSG_NONE = "No place found. Try another name or pick it on the map.";
 
-export default function PlaceField({ label, value, onChange, picking, onTogglePicking, showLocation, externalMessage }) {
+export default function PlaceField({ label, dot = "start", value, onChange, picking, onTogglePicking, showLocation, externalMessage }) {
   const id = useId();
   const [text, setText] = useState(value?.name ?? "");
   const [state, setState] = useState("idle"); // idle | searching | results | none | error
@@ -84,12 +84,15 @@ export default function PlaceField({ label, value, onChange, picking, onTogglePi
   const shown = message || externalMessage || "";
 
   return (
-    <div className="field">
-      <label className="field-label" htmlFor={id}>{label}</label>
-      <div className="field-row">
+    <div className="place-field">
+      <label className="place-label" htmlFor={id}>
+        <span className={`place-dot place-dot-${dot}`} aria-hidden="true" />
+        {label}
+      </label>
+      <div className="place-input-wrap">
         <input
           id={id}
-          className="field-input"
+          className={`place-input${picking ? " is-picking" : ""}`}
           type="text"
           value={text}
           autoComplete="off"
@@ -104,19 +107,32 @@ export default function PlaceField({ label, value, onChange, picking, onTogglePi
             }
           }}
         />
-        {value && (
-          <button type="button" className="btn-field" aria-label={`Clear ${label}`} onClick={clear}>
-            Clear
+        <div className="place-actions">
+          <button
+            type="button"
+            className={`small-btn${picking ? " small-btn-on" : ""}`}
+            aria-pressed={picking}
+            onClick={onTogglePicking}
+          >
+            {picking ? "Tap the map" : "On map"}
           </button>
-        )}
-      </div>
-      <div className="field-actions">
-        <button type="button" className="btn-field" aria-pressed={picking} onClick={onTogglePicking}>
-          {picking ? "Tap the map" : "On map"}
-        </button>
-        {showLocation && (
-          <button type="button" className="btn-field" onClick={locate}>My location</button>
-        )}
+          {showLocation && (
+            <button
+              type="button"
+              className="small-btn small-btn-icon"
+              aria-label="Use my location"
+              title="Use my location"
+              onClick={locate}
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+            </button>
+          )}
+          {value && (
+            <button type="button" className="small-btn" aria-label={`Clear ${label}`} onClick={clear}>
+              Clear
+            </button>
+          )}
+        </div>
       </div>
       <div className="field-status" role="status">
         {state === "searching" && <p className="hint">Searching…</p>}

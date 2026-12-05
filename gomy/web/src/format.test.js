@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE } from "./format.js";
+import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE } from "./format.js";
 
 describe("stationName", () => {
   it("title-cases", () => {
@@ -142,5 +142,19 @@ describe("noRouteFallback", () => {
     expect(noRouteFallback([MSG_NO_ROUTE])).toBe("");
     expect(noRouteFallback([])).toBe(MSG_NO_ROUTE);
     expect(noRouteFallback(undefined)).toBe(MSG_NO_ROUTE);
+  });
+});
+
+describe("isRainy", () => {
+  it("true when raining or simulated", () => {
+    expect(isRainy({ raining: true })).toBe(true);
+    expect(isRainy({ simulated: true })).toBe(true);
+    expect(isRainy({ known: true, raining: false, simulated: true })).toBe(true);
+  });
+  it("false when dry, unknown or missing", () => {
+    expect(isRainy({ known: true, raining: false })).toBe(false);
+    expect(isRainy({ known: false })).toBe(false);
+    expect(isRainy(null)).toBe(false);
+    expect(isRainy(undefined)).toBe(false);
   });
 });
