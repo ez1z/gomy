@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { DEFAULT_PREFS } from "./prefs.js";
 
-// One question per screen. Single-choice steps move on by themselves after a tap;
-// the transport step lets you pick several, then Finish.
+// One question per screen. Use Next to move forward; the transport step lets
+// you pick several, then Finish.
 export const STEPS = [
   {
     key: "priority",
@@ -81,7 +81,6 @@ function Icon({ name }) {
 }
 
 const FOCUSABLE = "button:not([disabled]), [href], input, select, textarea";
-const ADVANCE_MS = 260;
 
 export default function Preferences({ initial, onSave, onCancel, returnFocusTo }) {
   const [draft, setDraft] = useState(initial || DEFAULT_PREFS);
@@ -89,7 +88,6 @@ export default function Preferences({ initial, onSave, onCancel, returnFocusTo }
   const [dir, setDir] = useState(1);
   const root = useRef(null);
   const title = useRef(null);
-  const timer = useRef(null);
   const editing = !!initial;
   const q = STEPS[step];
   const last = step === STEPS.length - 1;
@@ -98,7 +96,6 @@ export default function Preferences({ initial, onSave, onCancel, returnFocusTo }
   useEffect(() => {
     const back = returnFocusTo?.current;
     return () => {
-      clearTimeout(timer.current);
       back?.focus();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -110,15 +107,12 @@ export default function Preferences({ initial, onSave, onCancel, returnFocusTo }
   }, [step]);
 
   function go(n) {
-    clearTimeout(timer.current);
     setDir(n > step ? 1 : -1);
     setStep(Math.max(0, Math.min(STEPS.length - 1, n)));
   }
 
   function pick(value) {
     setDraft((d) => ({ ...d, [q.key]: value }));
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => go(step + 1), ADVANCE_MS);
   }
 
   function toggle(key) {
