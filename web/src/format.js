@@ -3,7 +3,7 @@
 export const STRIP_BLUE = "#1D4ED8";
 export const STRIP_INK = "#13213C";
 
-const KEEP_UPPER = new Set(["KL", "KLCC", "LRT", "MRT", "BRT", "KTM", "UM", "TRX", "PPR", "IOI", "KPJ", "USJ", "SS", "PJ", "PWTC", "UITM", "UPM", "UOB", "CBP", "SA"]);
+const KEEP_UPPER = new Set(["KL", "KLCC", "LRT", "MRT", "BRT", "KTM", "UM", "TRX", "PPR", "IOI", "KPJ", "USJ", "SS", "PJ", "PWTC", "UITM", "UPM", "UOB", "CBP", "SA", "SK", "SMK", "SJK", "SJKC", "SJKT", "AEON", "PPUM", "HKL", "UKM", "LRT3"]);
 
 // "PASAR SENI" -> "Pasar Seni", "KUALA-LUMPUR" -> "Kuala-Lumpur". Known acronyms and any token with a digit stay uppercase.
 export function stationName(s) {

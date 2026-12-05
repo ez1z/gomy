@@ -12,6 +12,7 @@ import csv
 import io
 import math
 import os
+import re
 import threading
 import time
 import urllib.request
@@ -110,6 +111,14 @@ def _rows(zf, name):
     return csv.DictReader(io.TextIOWrapper(zf.open(member), encoding="utf-8-sig", newline=""))
 
 
+_STOP_CODE = re.compile(r"^[A-Z]{1,4}\d{2,6}[A-Z]?\s+(?=\S)")
+
+
+def stop_display_name(name):
+    """'KL1082 SK METHODIST' -> 'SK METHODIST': drop the operator's stop code."""
+    return _STOP_CODE.sub("", (name or "").strip())
+
+
 def _clean(row):
     return {k.strip(): (v or "").strip() for k, v in row.items() if k}
 
@@ -179,7 +188,8 @@ def load_feed(source, feed_id="feed", operator="Bus"):
             if r.get("location_type", "0") not in ("", "0"):
                 continue
             stop_index[r["stop_id"]] = len(feed.stops)
-            feed.stops.append((r["stop_id"], r.get("stop_name") or r["stop_id"], lat, lon))
+            feed.stops.append((r["stop_id"], stop_display_name(r.get("stop_name")) or r["stop_id"],
+                               lat, lon))
 
         for r in map(_clean, _rows(zf, "routes.txt")):
             color = r.get("route_color") or ""
