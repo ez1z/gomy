@@ -147,7 +147,7 @@ export default function MapView({
       L.circleMarker([from.lat, from.lon], {
         radius: 9, weight: 4, color: "#13213c", fillColor: "#ffffff", fillOpacity: 1, interactive: false,
       })
-        .bindTooltip("Start", { permanent: true, direction: "top", offset: [0, -8] })
+        .bindTooltip(`From: ${from.name}`, { permanent: true, direction: "top", offset: [0, -8], className: "map-label-you" })
         .addTo(layer);
       pts.push([from.lat, from.lon]);
     }
@@ -155,7 +155,7 @@ export default function MapView({
       L.circleMarker([to.lat, to.lon], {
         radius: 9, weight: 3, color: "#ffffff", fillColor: "#13213c", fillOpacity: 1, interactive: false,
       })
-        .bindTooltip("End", { permanent: true, direction: "top", offset: [0, -8] })
+        .bindTooltip(`To: ${to.name}`, { permanent: true, direction: "top", offset: [0, -8], className: "map-label-dest" })
         .addTo(layer);
       pts.push([to.lat, to.lon]);
     }

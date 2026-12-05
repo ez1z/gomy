@@ -85,7 +85,7 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
         <h2 className="panel-title" tabIndex={-1} ref={heading}>Report sent</h2>
         <p className="report-thanks" role="status">Thanks. Your report is on the map.</p>
         <div className="report-actions">
-          <button type="button" className="btn-main" onClick={onClose}>Done</button>
+          <button type="button" className="btn-primary" onClick={onClose}>Done</button>
         </div>
       </section>
     );
@@ -95,26 +95,26 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
   return (
     <form className="report" aria-label="Report a problem" onSubmit={submit} noValidate>
       <h2 className="panel-title" tabIndex={-1} ref={heading}>Report a problem</h2>
-      <p className="hint">This takes about 20 seconds. Other people will see it on the map.</p>
+      <p className="panel-sub">This takes about 20 seconds. Other people will see it on the map.</p>
 
       <div className="report-step">
         <h3 className="step-title">1. Where is it?</h3>
-        <p className="hint">Tap the map or drag the pin. It starts at the map centre.</p>
-        <div className="field-actions">
-          <button type="button" className="btn-field" onClick={onUseCenter}>Move pin to map centre</button>
-          <button type="button" className="btn-field" onClick={locate}>Use my location</button>
+        <p className="panel-sub">Tap the map or drag the pin. It starts at the map centre.</p>
+        <div className="chip-row">
+          <button type="button" className="small-btn" onClick={onUseCenter}>Move pin to map centre</button>
+          <button type="button" className="small-btn" onClick={locate}>Use my location</button>
         </div>
         <p className="field-status" role="status">{locMsg}</p>
       </div>
 
-      <fieldset className="question">
+      <fieldset className="report-step">
         <legend className="step-title">2. What is wrong?</legend>
-        <div className="chips">
+        <div className="chip-row">
           {REPORT_TYPES.map((t) => (
             <button
               key={t.value}
               type="button"
-              className="chip chip-big"
+              className={type === t.value ? "chip chip-big chip-on" : "chip chip-big"}
               aria-pressed={type === t.value}
               onClick={() => setType(t.value)}
             >
@@ -126,7 +126,7 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
 
       <div className="report-step">
         <h3 className="step-title">3. Add details (optional)</h3>
-        <label className="field-label" htmlFor={`${noteId}-photo`}>Photo</label>
+        <label className="place-label" htmlFor={`${noteId}-photo`}>Photo</label>
         <input
           id={`${noteId}-photo`}
           ref={fileRef}
@@ -136,14 +136,14 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
           capture="environment"
           onChange={onFile}
         />
-        <p className="warn-box">Please don't photograph faces or number plates.</p>
+        <p className="notice notice-warning">Please don't photograph faces or number plates.</p>
         {photo && (
-          <p className="hint">
+          <p className="panel-sub">
             {photo.name}{" "}
             <button type="button" className="link-btn" onClick={clearPhoto}>Remove photo</button>
           </p>
         )}
-        <label className="field-label" htmlFor={noteId}>Note</label>
+        <label className="place-label" htmlFor={noteId}>Note</label>
         <textarea
           id={noteId}
           className="field-input note-input"
@@ -153,13 +153,13 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
           onChange={(e) => setNote(e.target.value)}
           aria-describedby={`${noteId}-count`}
         />
-        <p className="hint" id={`${noteId}-count`}>{note.length}/{NOTE_MAX}</p>
+        <p className="panel-sub" id={`${noteId}-count`}>{note.length}/{NOTE_MAX}</p>
       </div>
 
       <div role="alert">{error && <p className="field-error">{error}</p>}</div>
 
       <div className="report-actions sticky-actions">
-        <button type="submit" className="btn-main" disabled={sending}>
+        <button type="submit" className="btn-primary" disabled={sending}>
           {sending ? "Sending..." : "Send report"}
         </button>
         <button type="button" className="btn-ghost" onClick={onClose} disabled={sending}>Cancel</button>

@@ -49,12 +49,12 @@ export default function ReportDetails({ report, onClose, onChanged }) {
       <div className="report-step">
         <h3 className="step-title" id="still-there">Still there?</h3>
         <div className="vote-row" role="group" aria-labelledby="still-there">
-          <button type="button" className="btn-main" disabled={busy} onClick={() => vote(true)}>Yes, still there</button>
+          <button type="button" className="btn-primary" disabled={busy} onClick={() => vote(true)}>Yes, still there</button>
           <button type="button" className="btn-ghost" disabled={busy} onClick={() => vote(false)}>No, it's gone</button>
         </div>
         <div role="status">
           {voted && (
-            <p className="hint">
+            <p className="panel-sub">
               Thanks. Still there: {still}. Gone: {gone}.
             </p>
           )}

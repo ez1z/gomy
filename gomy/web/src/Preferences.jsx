@@ -41,6 +41,14 @@ const QUESTIONS = [
 
 const FOCUSABLE = "button:not([disabled]), [href], input, select, textarea";
 
+function CheckIcon() {
+  return (
+    <svg className="chip-check" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12l5 5L19 7" />
+    </svg>
+  );
+}
+
 export default function Preferences({ initial, onSave, onCancel, returnFocusTo }) {
   const [draft, setDraft] = useState(initial || DEFAULT_PREFS);
   const root = useRef(null);
@@ -85,57 +93,79 @@ export default function Preferences({ initial, onSave, onCancel, returnFocusTo }
         aria-labelledby="prefs-title"
         onKeyDown={onKeyDown}
       >
-        <div className="prefs-inner">
-          <h2 id="prefs-title" className="prefs-title" tabIndex={-1} ref={title}>
-            How do you like to travel?
-          </h2>
-          <p className="prefs-note">Gomy remembers this. You can change it any time.</p>
+        <div className="prefs-inner prefs-scroll">
+          <div className="prefs-top">
+            <div className="prefs-top-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" /></svg>
+            </div>
+            <p className="prefs-kicker">Preferences</p>
+            <h2 id="prefs-title" className="prefs-title" tabIndex={-1} ref={title}>
+              How do you like to travel?
+            </h2>
+            <p className="prefs-sub">Gomy remembers this. You can change it any time.</p>
+          </div>
 
-          {QUESTIONS.map((q) => (
-            <fieldset className="question" key={q.key}>
-              <legend>{q.label}</legend>
-              <div className="chips">
-                {q.choices.map(([value, text]) => (
-                  <button
-                    type="button"
-                    key={text}
-                    className="chip"
-                    aria-pressed={draft[q.key] === value}
-                    onClick={() => set(q.key, value)}
-                  >
-                    {text}
-                  </button>
-                ))}
+          {QUESTIONS.map((q, i) => (
+            <fieldset className="pref-group" key={q.key}>
+              <legend>
+                <span className="pref-group-head">
+                  <span className="pref-group-num" aria-hidden="true">{i + 1}</span>
+                  <span className="pref-group-title">{q.label}</span>
+                </span>
+              </legend>
+              {q.note && <p className="pref-group-hint">{q.note}</p>}
+              <div className="chip-row">
+                {q.choices.map(([value, text]) => {
+                  const on = draft[q.key] === value;
+                  return (
+                    <button
+                      type="button"
+                      key={text}
+                      className={on ? "chip chip-on" : "chip"}
+                      aria-pressed={on}
+                      onClick={() => set(q.key, value)}
+                    >
+                      <CheckIcon />
+                      {text}
+                    </button>
+                  );
+                })}
               </div>
-              {q.note && <p className="hint">{q.note}</p>}
             </fieldset>
           ))}
 
-          <fieldset className="question">
-            <legend>Transport</legend>
-            <div className="chips">
+          <fieldset className="pref-group">
+            <legend>
+              <span className="pref-group-head">
+                <span className="pref-group-num" aria-hidden="true">5</span>
+                <span className="pref-group-title">Transport</span>
+              </span>
+            </legend>
+            <p className="pref-group-hint">Walking is always allowed</p>
+            <div className="chip-row">
               <button
                 type="button"
-                className="chip"
+                className={draft.train ? "chip chip-on" : "chip"}
                 aria-pressed={draft.train}
                 onClick={() => set("train", !draft.train)}
               >
+                <CheckIcon />
                 Train
               </button>
               <button
                 type="button"
-                className="chip"
+                className={draft.ehail ? "chip chip-on" : "chip"}
                 aria-pressed={draft.ehail}
                 onClick={() => set("ehail", !draft.ehail)}
               >
+                <CheckIcon />
                 Grab / Bolt
               </button>
             </div>
-            <p className="hint">Walking is always allowed</p>
           </fieldset>
 
-          <div className="prefs-actions">
-            <button type="button" className="btn-main" onClick={() => onSave(draft)}>
+          <div className="prefs-footer">
+            <button type="button" className="btn-primary" onClick={() => onSave(draft)}>
               Show routes
             </button>
             {onCancel && (
