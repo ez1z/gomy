@@ -34,16 +34,20 @@ def health():
     return {"status": "ok", "weather": dict(services.WEATHER_SOURCE), "bus_feeds": bus.status()}
 
 
+# Peninsular Malaysia, Sabah and Sarawak. Trips stay within one city or town.
+MY_LAT = (0.8, 7.5)
+MY_LON = (99.5, 119.5)
+MAX_TRIP_KM = 80
 DEPART_PAST_SLACK = timedelta(minutes=10)
 DEPART_MAX_AHEAD = timedelta(hours=72)
 
 
 @app.get("/api/plan")
 def plan(
-    olat: float = Query(..., ge=2.5, le=3.6),
-    olon: float = Query(..., ge=101.2, le=102.0),
-    dlat: float = Query(..., ge=2.5, le=3.6),
-    dlon: float = Query(..., ge=101.2, le=102.0),
+    olat: float = Query(..., ge=MY_LAT[0], le=MY_LAT[1]),
+    olon: float = Query(..., ge=MY_LON[0], le=MY_LON[1]),
+    dlat: float = Query(..., ge=MY_LAT[0], le=MY_LAT[1]),
+    dlon: float = Query(..., ge=MY_LON[0], le=MY_LON[1]),
     priority: Literal["budget", "fastest", "mix"] = "mix",
     walk: Literal["little", "some", "lots"] = "some",
     keep_dry: bool = True,
@@ -54,8 +58,11 @@ def plan(
     simulate_rain: bool = False,
     depart: datetime | None = None,
 ):
-    if engine.haversine_km((olat, olon), (dlat, dlon)) < 0.05:
+    km = engine.haversine_km((olat, olon), (dlat, dlon))
+    if km < 0.05:
         raise HTTPException(422, "Start and end are the same place.")
+    if km > MAX_TRIP_KM:
+        raise HTTPException(422, "Gomy plans trips within a city. Pick two places closer together.")
     now = engine._local_now(None)
     if depart is not None:
         depart = engine._local_now(depart)  # naive = KL time; offsets converted to KL
@@ -91,8 +98,8 @@ def search(q: str = Query(...)):
         raise HTTPException(502, "Search did not answer. Pick the place on the map.")
 
 
-KV_LAT = dict(ge=2.5, le=3.6)
-KV_LON = dict(ge=101.2, le=102.0)
+KV_LAT = dict(ge=MY_LAT[0], le=MY_LAT[1])   # any place in Malaysia (name kept for history)
+KV_LON = dict(ge=MY_LON[0], le=MY_LON[1])
 
 
 def _proxy_hops():

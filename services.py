@@ -261,6 +261,11 @@ def bus_rides(origin, dest, depart_ts, max_access_km, limit):
     return bus.rides(origin, dest, depart_ts, max_access_km=max_access_km, limit=limit)
 
 
+def bus_area_state(points):
+    import bus
+    return bus.area_state(points)
+
+
 def route(profile, a, b):
     """Router result for a -> b (lat, lon), or None when both street routers fail.
 
@@ -525,10 +530,9 @@ def search_places(q):
     try:
         items = _nominatim(q, 1)
         if not items:
-            items = [
-                i for i in _nominatim(q, 0)
-                if _in_valley(float(i["lat"]), float(i["lon"]))
-            ]
+            # nothing in the Klang Valley: anywhere in Malaysia, Klang Valley places first
+            items = sorted(_nominatim(q, 0),
+                           key=lambda i: not _in_valley(float(i["lat"]), float(i["lon"])))
         result = [_map_place(i) for i in items]
     except Exception as e:
         raise SearchUnavailable(str(e)) from e

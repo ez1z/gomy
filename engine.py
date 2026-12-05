@@ -365,6 +365,8 @@ NOTICE_OVER_LIMIT = "Every route needs more walking than you chose."
 NOTICE_NONE = "No route found with these choices. Allow Grab/Bolt or more walking."
 NOTICE_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short."
 NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed now."
+NOTICE_BUS_LOADING = "Bus times for this area are still loading. Plan again in a minute to see buses."
+NOTICE_BUS_FAILED = "Bus times could not be loaded right now, so buses are left out."
 NOTICE_TRAINS_CLOSED = "Trains are closed at this hour (they run about 6am to midnight), so train routes are left out."
 TRAIN_CLOSED_HOURS = (0, 6)    # KL hours with no Rapid KL rail service
 _clock = time.monotonic
@@ -992,6 +994,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                     if pat not in best or sc < best[pat][0]:
                         best[pat] = (sc, specs)
         candidates += [best[p][1] for p in PATTERNS if p in best]
+    bus_state = None
     bus_rides = getattr(services, "bus_rides", None)
     if use_bus and bus_rides is not None:
         access = min(BUS_MAX_ACCESS_KM, MOBILITY_WALK_CAP if mobility else BUS_MAX_ACCESS_KM)
@@ -999,6 +1002,11 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
             rides = bus_rides(o, d, depart_ts, access, MAX_BUS_OPTIONS) or []
         except Exception:
             rides = []
+        state_of = getattr(services, "bus_area_state", None)
+        try:
+            bus_state = state_of([o, d]) if state_of else None
+        except Exception:
+            bus_state = None
         for ride in rides:
             candidates.append([("walk", o, tuple(ride["from"])), ("bus", ride),
                                ("walk", tuple(ride["to"]), d)])
@@ -1080,6 +1088,10 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         notices.append(NOTICE_NONE)
     if mobility:
         notices.append(NOTICE_MOBILITY)
+    if bus_state == "loading":
+        notices.append(NOTICE_BUS_LOADING)
+    elif bus_state == "failed":
+        notices.append(NOTICE_BUS_FAILED)
     if trains_dropped:
         notices.append(NOTICE_TRAINS_CLOSED)
     elif any(_boards_train_when_closed(op, depart_ts) for op in options):

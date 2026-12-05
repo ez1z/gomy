@@ -199,7 +199,7 @@ def test_search_retry_unbounded_and_filters(monkeypatch):
     monkeypatch.setattr(services, "http_get_json", fake)
     res = services.search_places("Asia Pacific University")
     assert len(urls) == 2 and "bounded=0" in urls[1] and "viewbox=101.2,3.6,102.0,2.5" in urls[1]
-    assert [r["name"] for r in res] == ["Asia Pacific University"]
+    assert [r["name"] for r in res] == ["Asia Pacific University", "Penang Thing"]
 
 
 def test_search_cached_by_lowercase(monkeypatch):

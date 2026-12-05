@@ -376,6 +376,24 @@ def feeds_for(points):
     return ready
 
 
+def area_state(points):
+    """'loading' while a feed for these points is still on its way, 'failed' when every
+    feed for them failed, otherwise 'ready' (or None where no bus feed exists)."""
+    states = []
+    for fid, meta in FEEDS.items():
+        la0, la1, lo0, lo1 = meta["area"]
+        if any(la0 <= p[0] <= la1 and lo0 <= p[1] <= lo1 for p in points):
+            with _lock:
+                states.append(_status.get(fid, "loading"))
+    if not states:
+        return None
+    if any(s in ("loading", "not loaded") for s in states):
+        return "loading"
+    if all(s == "failed" for s in states):
+        return "failed"
+    return "ready"
+
+
 def status():
     with _lock:
         return {fid: _status.get(fid, "not loaded") for fid in FEEDS}

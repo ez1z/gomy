@@ -246,3 +246,29 @@ def test_stop_codes_are_dropped():
     assert bus.stop_display_name("PJ475 Masjid Jamek") == "Masjid Jamek"
     assert bus.stop_display_name("KL Sentral") == "KL Sentral"
     assert bus.stop_display_name("MRT Cochrane") == "MRT Cochrane"
+
+
+def test_area_state(monkeypatch):
+    monkeypatch.setattr(bus, "_status", {"rapid-bus-kl": "ready", "rapid-bus-mrtfeeder": "loading",
+                                         "rapid-bus-penang": "failed", "mybas-kuching": "ready"})
+    assert bus.area_state([(3.14, 101.69)]) == "loading"
+    assert bus.area_state([(5.41, 100.33)]) == "failed"
+    assert bus.area_state([(1.55, 110.36)]) == "ready"
+    assert bus.area_state([(5.98, 116.07)]) is None   # Kota Kinabalu: no open bus feed
+    bus._status["rapid-bus-mrtfeeder"] = "ready"
+    assert bus.area_state([(3.14, 101.69)]) == "ready"
+
+
+def test_bus_notices():
+    import test_engine
+    for state, notice in (("loading", engine.NOTICE_BUS_LOADING), ("failed", engine.NOTICE_BUS_FAILED)):
+        svc = BusServices([])
+        svc.bus_area_state = lambda pts, s=state: s
+        res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(),
+                          services=svc)
+        assert notice in res["notices"]
+    svc = BusServices([])
+    svc.bus_area_state = lambda pts: "ready"
+    res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(bus=False),
+                      services=svc)
+    assert engine.NOTICE_BUS_LOADING not in res["notices"]

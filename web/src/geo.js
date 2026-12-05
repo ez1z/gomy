@@ -1,6 +1,20 @@
 export const KV_BOUNDS = { latMin: 2.5, latMax: 3.6, lonMin: 101.2, lonMax: 102.0 };
 
-export const MSG_OUTSIDE = "Gomy only covers the Klang Valley for now. Choose two places there.";
+export const MSG_OUTSIDE = "Gomy covers places in Malaysia. Choose a place there.";
+
+// Peninsular Malaysia, Sabah and Sarawak (the server checks the same box).
+export const MY_BOUNDS = { latMin: 0.8, latMax: 7.5, lonMin: 99.5, lonMax: 119.5 };
+
+export function inServiceArea(lat, lon) {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    lat >= MY_BOUNDS.latMin &&
+    lat <= MY_BOUNDS.latMax &&
+    lon >= MY_BOUNDS.lonMin &&
+    lon <= MY_BOUNDS.lonMax
+  );
+}
 
 export function inKlangValley(lat, lon) {
   return (

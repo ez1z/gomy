@@ -51,7 +51,7 @@ export const STEPS = [
     multi: true,
     choices: [
       { value: "train", label: "Train", sub: "LRT, MRT, Monorail and BRT", icon: "train" },
-      { value: "bus", label: "Bus", sub: "Rapid KL and MRT feeder buses", icon: "bus" },
+      { value: "bus", label: "Bus", sub: "Rapid KL, Rapid Penang and BAS.MY", icon: "bus" },
       { value: "ehail", label: "Grab / Bolt", sub: "E-hailing rides", icon: "car" },
     ],
   },

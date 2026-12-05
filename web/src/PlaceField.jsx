@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { searchPlaces } from "./api.js";
-import { inKlangValley, MSG_OUTSIDE } from "./geo.js";
+import { inServiceArea, MSG_OUTSIDE } from "./geo.js";
 import { suggestPlaces } from "./places.js";
 
 const MSG_NONE = "No place found. Try another name or pick it on the map.";
@@ -41,7 +41,7 @@ export default function PlaceField({ label, question, value, onChange, picking, 
 
   function choose(place) {
     setState("idle");
-    if (!inKlangValley(place.lat, place.lon)) {
+    if (!inServiceArea(place.lat, place.lon)) {
       setMessage(MSG_OUTSIDE);
       return;
     }
@@ -162,7 +162,7 @@ export default function PlaceField({ label, question, value, onChange, picking, 
       </div>
 
       <div className="field-status" role="status">
-        {state === "searching" && <p className="hint">Searching the Klang Valley…</p>}
+        {state === "searching" && <p className="hint">Searching…</p>}
         {state === "none" && <p className="hint">{MSG_NONE}</p>}
         {picking && <p className="hint">Tap anywhere on the map to set this place.</p>}
       </div>
