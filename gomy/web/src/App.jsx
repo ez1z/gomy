@@ -454,7 +454,7 @@ export default function App() {
               <div className="results-head">
                 <h2 className="panel-title" tabIndex={-1} ref={resultsHeading}>Route options</h2>
               </div>
-              <Options plan={plan} selected={selected} onSelect={setSelected} share={share} onShare={onShare} />
+              <Options plan={plan} selected={selected} onSelect={setSelected} priority={priority} share={share} onShare={onShare} />
             </div>
           </div>
         </section>

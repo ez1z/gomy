@@ -135,3 +135,93 @@ export function walkStepText(legs, i) {
   const l = legs[i];
   return `Walk ${distance(l.km)} to ${walkTarget(legs, i)} (${Math.round(l.min)} min)`;
 }
+
+// One item per leg in order; a train leg gives one item per line segment.
+export function modeSummary(option) {
+  const items = [];
+  for (const leg of option?.legs ?? []) {
+    if (leg.mode === "train") {
+      if (!leg.segments?.length) items.push({ kind: "train", label: "Train", color: STRIP_INK });
+      for (const s of leg.segments ?? []) items.push({ kind: "train", label: lineName(s.line), color: hexColor(s.color) });
+    } else if (leg.mode === "ehail") {
+      items.push({ kind: "ehail", label: "Grab/Bolt" });
+    } else {
+      items.push({ kind: "walk", label: "Walk" });
+    }
+  }
+  return items;
+}
+
+// Text under the journey strip: blank for slivers, minutes with a unit for a one-part strip.
+export function stripLabel(part, count) {
+  if (part.share < 0.12) return "";
+  const m = Math.round(part.min);
+  return count === 1 ? `${m} min` : `${m}`;
+}
+
+function lastPoint(path) {
+  return path?.length ? path[path.length - 1] : null;
+}
+
+function joinMeta(...parts) {
+  return parts.filter(Boolean).join(" \u00b7 ");
+}
+
+// Rows for the expanded "Steps" list of the selected option.
+export function stepRows(option) {
+  const legs = option?.legs ?? [];
+  const rows = [];
+  legs.forEach((leg, i) => {
+    const min = leg.min || 0;
+    if (leg.mode === "train") {
+      (leg.segments ?? []).forEach((s, j) => {
+        const first = j === 0;
+        const fareText = Number.isFinite(leg.fare) ? `${price([leg.fare, leg.fare])} fare` : "";
+        rows.push({
+          kind: "train",
+          action: `Take the ${lineName(s.line)} to ${stationName(s.to)}`,
+          meta: first ? joinMeta(`${Math.round(min)} min`, fareText) : "",
+          cover: "",
+          detail: { from: stationName(s.from), to: stationName(s.to) },
+          line: s.line,
+          color: hexColor(s.color),
+          min: first ? min : 0,
+          end: lastPoint(s.path),
+        });
+      });
+    } else if (leg.mode === "ehail") {
+      rows.push({
+        kind: "ehail",
+        action: `Grab/Bolt to ${walkTarget(legs, i)}`,
+        meta: joinMeta(distance(leg.km || 0), `${Math.round(min)} min`, price(leg.rm)),
+        cover: "",
+        detail: null,
+        line: null,
+        color: null,
+        min,
+        end: lastPoint(leg.path),
+      });
+    } else {
+      const pct = Math.round((leg.covered_share || 0) * 100);
+      rows.push({
+        kind: "walk",
+        action: `Walk to ${walkTarget(legs, i)}`,
+        meta: joinMeta(distance(leg.km || 0), `${Math.round(min)} min`),
+        cover: pct > 0 ? `${pct}% covered` : "",
+        detail: null,
+        line: null,
+        color: null,
+        min,
+        end: lastPoint(leg.path),
+      });
+    }
+  });
+  return rows;
+}
+
+export const MSG_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short.";
+
+// Notice styling: the fixed mobility line gets the neutral style, anything else the warning style.
+export function noticeKind(text) {
+  return text === MSG_MOBILITY ? "mobility" : "warning";
+}

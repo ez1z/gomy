@@ -1,8 +1,28 @@
-import { useEffect, useRef } from "react";
-import { stationName, price, distance, stripParts, lineName, isPutrajaya, rainText, walkStepText, noRouteFallback } from "./format.js";
+import { Fragment, useEffect, useRef } from "react";
+import { price, distance, stripParts, lineName, isPutrajaya, isRainy, rainText, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind } from "./format.js";
 import { problemCount } from "./reports.js";
 
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
+
+const ICON = {
+  walk: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="5" r="2" /><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2" /></svg>
+  ),
+  train: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="6" y="4" width="12" height="13" rx="3" /><path d="M9 17l-1 2M15 17l1 2M9 9h6" /></svg>
+  ),
+  ehail: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 17h14v-5l-2-4H7l-2 4v5Z" /><circle cx="8.5" cy="17" r="1.5" /><circle cx="15.5" cy="17" r="1.5" /></svg>
+  ),
+};
+
+const INFO_ICON = (
+  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l.01 0M12 16h.01" /></svg>
+);
+
+const NOTICE_ICON = (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l.01 0M12 16h.01" /></svg>
+);
 
 function stripText(option) {
   return (option.legs ?? [])
@@ -17,52 +37,85 @@ function stripText(option) {
     .join(", ");
 }
 
+// One entry per distinct walk, Grab/Bolt or line, so the legend names what the strip shows.
+function legendEntries(parts) {
+  const seen = new Map();
+  for (const p of parts) {
+    const label = p.mode === "walk" ? "Walk" : p.mode === "ehail" ? "Grab / Bolt" : lineName(p.line);
+    if (!seen.has(label)) seen.set(label, p);
+  }
+  return [...seen.entries()];
+}
+
 function Strip({ option }) {
   const parts = stripParts(option);
   return (
     <>
-      <div className="strip" aria-hidden="true">
+      <span className="journey-strip" aria-hidden="true">
         {parts.map((p, i) => (
           <span
             key={i}
-            className={`strip-part strip-${p.mode}${isPutrajaya(p.color, p.line) ? " strip-outlined" : ""}`}
-            style={{ flexGrow: Math.max(p.share, 0.02), ...(p.mode === "walk" ? {} : { background: p.color }) }}
-          />
+            className={`js-seg js-${p.mode}${isPutrajaya(p.color, p.line) ? " js-light" : ""}`}
+            style={{ flex: Math.max(p.share, 0.02), "--line": p.color }}
+          >
+            <span className="js-label">{stripLabel(p, parts.length)}</span>
+          </span>
         ))}
-      </div>
+      </span>
       <span className="visually-hidden">{stripText(option)}</span>
+      <span className="journey-strip-legend" aria-hidden="true">
+        {legendEntries(parts).map(([label, p]) => (
+          <span key={label}>
+            <span
+              className={`legend-swatch swatch-${p.mode}`}
+              style={p.mode === "train" ? { "--line": p.color } : undefined}
+            />
+            {label}
+          </span>
+        ))}
+      </span>
     </>
   );
 }
 
 function Steps({ option }) {
-  const steps = [];
-  (option.legs ?? []).forEach((l, i) => {
-    if (l.mode === "walk") {
-      const pct = Math.round((l.covered_share || 0) * 100);
-      steps.push(
-        <li key={`w${i}`}>
-          {walkStepText(option.legs, i)}
-          {pct > 0 && <span className="step-note"> {pct}% covered</span>}
-        </li>,
-      );
-    } else if (l.mode === "ehail") {
-      steps.push(
-        <li key={`e${i}`}>
-          Grab/Bolt {distance(l.km)} ({Math.round(l.min)} min), {price(l.rm)}
-        </li>,
-      );
-    } else if (l.mode === "train") {
-      (l.segments ?? []).forEach((s, j) =>
-        steps.push(
-          <li key={`t${i}-${j}`}>
-            Take the {lineName(s.line)} from {stationName(s.from)} to {stationName(s.to)}
-          </li>,
-        ),
-      );
-    }
-  });
-  return <ol className="steps">{steps}</ol>;
+  return (
+    <div className="option-steps">
+      <div className="steps-head">
+        <p className="steps-title">Steps</p>
+        <p className="steps-sub">In order</p>
+      </div>
+      <ol className="step-list">
+        {stepRows(option).map((r, i) => (
+          <li key={i} className="step-row">
+            <span
+              className={`step-icon step-icon-${r.kind}`}
+              style={r.kind === "train" ? { "--line": r.color } : undefined}
+              aria-hidden="true"
+            >
+              {ICON[r.kind]}
+            </span>
+            <div className="step-body">
+              <p className="step-action">{r.action}</p>
+              {(r.meta || r.cover) && (
+                <p className="step-meta">
+                  {r.meta}
+                  {r.meta && r.cover && " · "}
+                  {r.cover && <span className="cover-good">{r.cover}</span>}
+                </p>
+              )}
+              {r.detail && (
+                <p className="step-detail">
+                  <span className="line-pill" style={{ "--line": r.color }}>{lineName(r.line)}</span>
+                  {` ${r.detail.from} → ${r.detail.to}`}
+                </p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
 }
 
 function ShareBox({ share, onShare }) {
@@ -71,8 +124,8 @@ function ShareBox({ share, onShare }) {
     if (share.status === "manual") linkRef.current?.select();
   }, [share.status]);
   return (
-    <div className="share">
-      <button type="button" className="btn-field" disabled={share.status === "sending"} onClick={onShare}>
+    <div className="share-box">
+      <button type="button" className="btn-ghost" disabled={share.status === "sending"} onClick={onShare}>
         {share.status === "sending" ? "Sharing..." : "Share trip"}
       </button>
       <div role="status" className="share-status">
@@ -89,33 +142,37 @@ function ShareBox({ share, onShare }) {
   );
 }
 
-function Skeletons() {
+function Loading() {
   return (
-    <div aria-hidden="true">
-      {[0, 1].map((i) => (
-        <div key={i} className="card skeleton">
-          <span className="sk sk-time" />
-          <span className="sk sk-strip" />
-          <span className="sk sk-line" />
-        </div>
-      ))}
+    <div className="loading-card" aria-hidden="true">
+      <div className="loading-spinner">
+        <span /><span /><span />
+      </div>
+      <p className="loading-title">Finding routes</p>
+      <p className="loading-text">A new trip can take about 10 seconds.</p>
+      <div className="loading-bars">
+        <div className="loading-bar" />
+        <div className="loading-bar loading-bar-short" />
+      </div>
     </div>
   );
 }
 
-export default function Options({ plan, selected, onSelect, share, onShare }) {
+function Notice({ kind, children }) {
+  return (
+    <div className={`notice notice-${kind}`}>
+      <span className="notice-icon">{NOTICE_ICON}</span>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney }) {
   const refs = useRef([]);
-  const box = useRef(null);
   const result = plan.result;
   const options = result?.options ?? [];
-
-  // On a phone the controls fill the screen, so bring the results into view once per new plan.
-  useEffect(() => {
-    if (plan.status !== "loading") return;
-    if (typeof window.matchMedia !== "function" || !window.matchMedia("(max-width: 799px)").matches) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    box.current?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
-  }, [plan]);
+  const chosen = options[selected] ?? options[0];
+  const fallback = result ? noRouteFallback(result.notices) : "";
 
   function onKey(e, i) {
     let n = null;
@@ -136,67 +193,127 @@ export default function Options({ plan, selected, onSelect, share, onShare }) {
   }
 
   return (
-    <div className="plan-results" ref={box}>
+    <div className="plan-results">
       <div role="status" className="plan-status">
-        {plan.status === "loading" && <p className="hint">{MSG_LOADING}</p>}
+        {plan.status === "loading" && <span className="visually-hidden">{MSG_LOADING}</span>}
       </div>
-      {plan.status === "loading" && <Skeletons />}
-      {plan.status === "error" && <p className="field-error" role="alert">{plan.error}</p>}
+      {plan.status === "loading" && <Loading />}
+      {plan.status === "error" && (
+        <div role="alert" className="notice notice-warning">
+          <span className="notice-icon">{NOTICE_ICON}</span>
+          <p>{plan.error}</p>
+        </div>
+      )}
       {plan.status === "done" && result && (
         <>
-          <p className="rain-line">{rainText(result.weather)}</p>
-          {(result.notices ?? []).map((n, i) => (
-            <p key={i} className="warn-box">{n}</p>
-          ))}
-          {options.length === 0 && noRouteFallback(result.notices) && (
-            <p className="warn-box">{noRouteFallback(result.notices)}</p>
-          )}
           {options.length > 0 && (
-            <div role="radiogroup" aria-label="Route options" className="cards">
+            <p className="panel-sub">
+              Best for <strong>{priority}</strong> priority · {options.length} {options.length === 1 ? "option" : "options"}
+            </p>
+          )}
+          <div className="notices">
+            <div className={`rain-status rain-status-inline${isRainy(result.weather) ? " is-raining" : ""}`}>
+              <span className="rain-status-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2" /><path d="M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25" /></svg>
+              </span>
+              <span className="rain-status-text">{rainText(result.weather)}</span>
+              {result.weather?.simulated && <span className="rain-status-badge">Simulated</span>}
+            </div>
+            {(result.notices ?? []).map((n, i) => (
+              <Notice key={i} kind={noticeKind(n)}>{n}</Notice>
+            ))}
+            {options.length === 0 && fallback && <Notice kind="warning">{fallback}</Notice>}
+          </div>
+
+          {options.length > 0 && (
+            <div role="radiogroup" aria-label="Route options" className="option-cards">
               {options.map((o, i) => {
                 const sel = i === selected;
-                const covered = o.covered_km > 0 ? ` · ${distance(o.covered_km)} covered` : "";
                 return (
-                  <div key={i} className={`card${sel ? " is-selected" : ""}${o.over_limit ? " is-over" : ""}`}>
+                  <div
+                    key={i}
+                    className={`option-card${sel ? " option-card-selected" : ""}${o.over_limit ? " option-card-over" : ""}`}
+                  >
                     <button
                       type="button"
                       role="radio"
                       aria-checked={sel}
                       tabIndex={sel ? 0 : -1}
                       ref={(el) => (refs.current[i] = el)}
-                      className="card-main"
+                      className="option-card-main"
                       onClick={() => onSelect(i)}
                       onKeyDown={(e) => onKey(e, i)}
                     >
-                      <span className="card-top">
-                        <span className="card-time">{Math.round(o.minutes)} min</span>
-                        <span className="card-price">{price(o.cost)}</span>
+                      <span className="option-card-top">
+                        <span>
+                          <span className="option-name">{o.name}</span>
+                          <span className="option-modes">
+                            {modeSummary(o).map((m, j) => (
+                              <Fragment key={j}>
+                                {j > 0 && <span aria-hidden="true">·</span>}
+                                {m.color && <span className="line-dot" style={{ "--line": m.color }} />}
+                                <span>{m.label}</span>
+                              </Fragment>
+                            ))}
+                          </span>
+                        </span>
+                        <span className="option-price">
+                          <span className="option-price-value">{price(o.cost)}</span>
+                          <span className="option-price-label">estimate</span>
+                        </span>
+                      </span>
+                      <span className="option-metrics">
+                        <span className="option-time">
+                          <span className="option-time-value">{Math.round(o.minutes)}</span>
+                          <span className="option-time-unit">min</span>
+                        </span>
+                        <span className="option-metrics-divider" aria-hidden="true" />
+                        <span className="option-metric">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="7" r="3" /><path d="M5.5 20a6.5 6.5 0 0 1 13 0" /></svg>
+                          <span>{distance(o.walk_km)} walk</span>
+                        </span>
+                        {o.covered_km > 0 && (
+                          <span className="option-metric option-metric-cover">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 14 12 6l8 8" /><path d="M12 6v14" /></svg>
+                            <span>{distance(o.covered_km)} covered</span>
+                          </span>
+                        )}
                       </span>
                       <Strip option={o} />
-                      <span className="card-name">{o.name}</span>
-                      <span className="card-walk">
-                        Walk {distance(o.walk_km)}
-                        {covered}
-                      </span>
-                      {(o.badges?.length > 0 || o.over_limit) && (
-                        <span className="badges">
+                      {(o.badges?.length > 0 || o.over_limit || o.reports?.length > 0) && (
+                        <span className="option-badges">
                           {(o.badges ?? []).map((b) => (
                             <span key={b} className="badge">{b}</span>
                           ))}
                           {o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
+                          {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}
                         </span>
                       )}
-                      {o.reports?.length > 0 && <span className="card-problem">{problemCount(o)}</span>}
-                      {i === 0 && o.why && <span className="card-why">{o.why}</span>}
+                      {i === 0 && o.why && <span className="option-why">{o.why}</span>}
                     </button>
                     {sel && <Steps option={o} />}
-                    {sel && <ShareBox share={share} onShare={onShare} />}
                   </div>
                 );
               })}
             </div>
           )}
-          {options.length > 0 && <p className="footnote">Prices and times are estimates, not live.</p>}
+
+          {chosen && (
+            <div className="results-action">
+              <button type="button" className="btn-primary" hidden={!onStartJourney} onClick={onStartJourney}>
+                <span>Start journey</span>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </button>
+              <p className="results-action-note">{`${chosen.name} · ${Math.round(chosen.minutes)} min · ${price(chosen.cost)}`}</p>
+              <ShareBox share={share} onShare={onShare} />
+            </div>
+          )}
+          {options.length > 0 && (
+            <p className="results-footnote">
+              {INFO_ICON}
+              <span>Prices and times are estimates, not live.</span>
+            </p>
+          )}
         </>
       )}
     </div>

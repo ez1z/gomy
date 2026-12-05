@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE } from "./format.js";
+import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY } from "./format.js";
 
 describe("stationName", () => {
   it("title-cases", () => {
@@ -156,5 +156,92 @@ describe("isRainy", () => {
     expect(isRainy({ known: false })).toBe(false);
     expect(isRainy(null)).toBe(false);
     expect(isRainy(undefined)).toBe(false);
+  });
+});
+
+describe("modeSummary", () => {
+  it("walk-train-walk lists walk, the line, walk", () => {
+    const m = modeSummary({
+      legs: [
+        { mode: "walk", min: 4 },
+        { mode: "train", min: 12, segments: [{ line: "Kelana Jaya", color: "#D50032" }] },
+        { mode: "walk", min: 4 },
+      ],
+    });
+    expect(m).toEqual([
+      { kind: "walk", label: "Walk" },
+      { kind: "train", label: "Kelana Jaya Line", color: "#D50032" },
+      { kind: "walk", label: "Walk" },
+    ]);
+  });
+  it("ehail only", () => {
+    expect(modeSummary({ legs: [{ mode: "ehail", min: 10 }] })).toEqual([{ kind: "ehail", label: "Grab/Bolt" }]);
+  });
+  it("two-line train leg gives one item per segment with a hex colour", () => {
+    const m = modeSummary({
+      legs: [{ mode: "train", min: 20, segments: [
+        { line: "Kelana Jaya", color: "D50032" },
+        { line: "Ampang", color: "#E57200" },
+      ] }],
+    });
+    expect(m).toEqual([
+      { kind: "train", label: "Kelana Jaya Line", color: "#D50032" },
+      { kind: "train", label: "Ampang Line", color: "#E57200" },
+    ]);
+  });
+  it("empty for no legs", () => expect(modeSummary({})).toEqual([]));
+});
+
+describe("stripLabel", () => {
+  it("is empty for slivers under 12%", () => expect(stripLabel({ share: 0.11, min: 2 }, 3)).toBe(""));
+  it("shows minutes with the unit when the strip has one part", () => {
+    expect(stripLabel({ share: 1, min: 12.4 }, 1)).toBe("12 min");
+  });
+  it("shows bare rounded minutes when there are several parts", () => {
+    expect(stripLabel({ share: 0.5, min: 12.6 }, 3)).toBe("13");
+  });
+});
+
+describe("stepRows", () => {
+  const legs = [
+    { mode: "walk", km: 0.4, min: 5.2, covered_share: 0.25, path: [[101, 3], [101.001, 3.001]] },
+    { mode: "train", min: 10, fare: 1.6, segments: [
+      { line: "Kelana Jaya", color: "#D50032", from: "PASAR SENI", to: "MASJID JAMEK", path: [[0, 0], [0, 0.01]] },
+      { line: "Ampang", color: "E57200", from: "MASJID JAMEK", to: "KLCC", path: [[0, 0.01], [0, 0.02]] },
+    ] },
+    { mode: "walk", km: 0.1, min: 2, covered_share: 0, path: [[0, 0], [0, 0.005]] },
+  ];
+  it("walk-train(2 segments)-walk", () => {
+    expect(stepRows({ legs })).toEqual([
+      { kind: "walk", action: "Walk to Pasar Seni", meta: "400 m · 5 min", cover: "25% covered", detail: null, line: null, color: null, min: 5.2, end: [101.001, 3.001] },
+      { kind: "train", action: "Take the Kelana Jaya Line to Masjid Jamek", meta: "10 min · about RM1.60 fare", cover: "", detail: { from: "Pasar Seni", to: "Masjid Jamek" }, line: "Kelana Jaya", color: "#D50032", min: 10, end: [0, 0.01] },
+      { kind: "train", action: "Take the Ampang Line to KLCC", meta: "", cover: "", detail: { from: "Masjid Jamek", to: "KLCC" }, line: "Ampang", color: "#E57200", min: 0, end: [0, 0.02] },
+      { kind: "walk", action: "Walk to your destination", meta: "100 m · 2 min", cover: "", detail: null, line: null, color: null, min: 2, end: [0, 0.005] },
+    ]);
+  });
+  it("ehail option", () => {
+    const rows = stepRows({ legs: [
+      { mode: "walk", km: 0.3, min: 4, path: [[0, 0], [0, 0.003]] },
+      { mode: "ehail", km: 6, min: 12, rm: [12, 16], path: [[0, 0.003], [0, 0.06]] },
+    ] });
+    expect(rows).toEqual([
+      { kind: "walk", action: "Walk to the pickup point", meta: "300 m · 4 min", cover: "", detail: null, line: null, color: null, min: 4, end: [0, 0.003] },
+      { kind: "ehail", action: "Grab/Bolt to your destination", meta: "6.0 km · 12 min · about RM12–16", cover: "", detail: null, line: null, color: null, min: 12, end: [0, 0.06] },
+    ]);
+  });
+  it("train first-segment meta is only minutes when fare is not a number", () => {
+    const rows = stepRows({ legs: [{ mode: "train", min: 8, segments: [{ line: "Ampang", from: "A", to: "B", color: "#E57200" }] }] });
+    expect(rows[0].meta).toBe("8 min");
+  });
+  it("end is null without a path", () => {
+    expect(stepRows({ legs: [{ mode: "walk", km: 0.1, min: 1 }] })[0].end).toBeNull();
+  });
+  it("empty for no legs", () => expect(stepRows({})).toEqual([]));
+});
+
+describe("noticeKind", () => {
+  it("mobility for the fixed mobility notice, warning otherwise", () => {
+    expect(noticeKind(MSG_MOBILITY)).toBe("mobility");
+    expect(noticeKind("Something else went wrong.")).toBe("warning");
   });
 });
