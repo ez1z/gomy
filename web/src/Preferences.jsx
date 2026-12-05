@@ -176,7 +176,7 @@ export default function Preferences({ initial, onSave, onCancel, returnFocusTo }
 
         <div className="wiz-body" key={step} data-dir={dir}>
           <p className="wiz-kicker">
-            <span>{step + 1} of {STEPS.length}</span> · {q.kicker}
+            <span>{step + 1} of {STEPS.length}</span>{" · "}{q.kicker}
           </p>
           <h2 id="prefs-title" className="wiz-title" tabIndex={-1} ref={title}>
             {q.title}

@@ -58,7 +58,8 @@ describe("rainAdvice", () => {
     const r = rows([0, 0, 80, 80, 80, 80, 80]);
     const a = rainAdvice(r, H0 + 2 * 3600, H0 + 2 * 3600 + 1200, H0);
     expect(a.level).toBe("rain");
-    expect(a.title).toMatch(/Rain likely around 6pm \(80%\)/);
+    expect(a.title).toMatch(/Rain likely as you leave \(80%\)/);
+    expect(rainAdvice(r, H0 + 2 * 3600 - 1200, H0 + 2 * 3600 + 600, H0).title).toMatch(/around 6pm/);
     expect(a.betterDepart).toBeLessThan(H0 + 2 * 3600);
     expect(a.tip).toMatch(/^Leave at /);
   });
