@@ -239,6 +239,13 @@ export default function MapView({
           lines.push(L.polyline(leg.path, { color: "#13213c", weight: 5, interactive: false }));
           pts.push(...leg.path);
         }
+      } else if (leg.mode === "bus") {
+        for (const seg of leg.segments ?? []) {
+          if (!ok(seg.path)) continue;
+          casings.push(L.polyline(seg.path, { color: "#ffffff", weight: 9, interactive: false }));
+          lines.push(L.polyline(seg.path, { color: hexColor(seg.color), weight: 5, dashArray: "10 6", interactive: false }));
+          pts.push(...seg.path);
+        }
       } else if (leg.mode === "train") {
         for (const seg of leg.segments ?? []) {
           if (!ok(seg.path)) continue;

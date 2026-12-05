@@ -179,7 +179,7 @@ def test_trip_preferences_strict_and_ip_limit(client):
     assert client.post("/api/trips", json=bad).status_code == 422
     assert client.post("/api/trips", json={**TRIP, "preferences": {"priority": "x"}}).status_code == 422
     full = {"priority": "budget", "walk": "lots", "keep_dry": False, "mobility": True,
-            "train": False, "ehail": False}
+            "train": False, "ehail": False, "bus": False}
     tid = client.post("/api/trips", json={**TRIP, "preferences": full}).json()["id"]
     assert client.get(f"/api/trips/{tid}").json()["preferences"] == full
     for _ in range(29):

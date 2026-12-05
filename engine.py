@@ -74,7 +74,7 @@ MAX_AREA_HAZARDS = 4
 WHY_WEATHER_MIN = 5            # penalty gap (min) worth a mention in the "why" line
 NO_TRIP_WINDOW_MIN = 60        # area window when there is no option
 HAZARD_ORDER = ("storm", "downpour", "rain", "haze", "heat", "wind", "uv")  # most severe first
-EXPOSED = {"walk": set(HAZARD_ORDER), "ehail": {"downpour", "storm"}, "train": set()}
+EXPOSED = {"walk": set(HAZARD_ORDER), "ehail": {"downpour", "storm"}, "train": set(), "bus": set()}
 SIM_RAIN_HOUR = {"precip": 2.0, "prob": 100, "code": 63, "feels": None, "uv": None,
                  "gust": None, "is_day": None}
 
@@ -368,7 +368,10 @@ NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed
 NOTICE_TRAINS_CLOSED = "Trains are closed at this hour (they run about 6am to midnight), so train routes are left out."
 TRAIN_CLOSED_HOURS = (0, 6)    # KL hours with no Rapid KL rail service
 _clock = time.monotonic
-MODE_LABEL = {"ehail": "Grab/Bolt", "train": "Train"}
+MODE_LABEL = {"ehail": "Grab/Bolt", "train": "Train", "bus": "Bus"}
+BUS_FARE_ESTIMATE = (1.0, 3.0)   # RM, when the bus feed publishes no fares
+MAX_BUS_OPTIONS = 2
+BUS_MAX_ACCESS_KM = 1.0
 PATTERNS = [("walk", "walk"), ("ehail", "walk"), ("walk", "ehail"), ("ehail", "ehail")]
 
 
@@ -410,13 +413,31 @@ def _train_leg(rr, st_from, st_to):
             "from_station": st_from["name"], "to_station": st_to["name"]}
 
 
+def _bus_leg(ride):
+    fare = ride.get("fare")
+    est = fare is None
+    rm = list(BUS_FARE_ESTIMATE) if est else [fare, fare]
+    path = ride["path"]
+    return {"mode": "bus", "min": int(round(ride["wait_min"] + ride["ride_min"])),
+            "wait_min": int(round(ride["wait_min"])), "ride_min": int(round(ride["ride_min"])),
+            "km": round(path_length_km(path), 2), "rm": rm, "fare_estimated": est,
+            "board_ts": ride["board_ts"], "board_at": _iso(ride["board_ts"]),
+            "operator": ride["operator"],
+            "route": ride["route"], "route_long": ride.get("route_long", ""),
+            "n_stops": ride["n_stops"],
+            "segments": [{"line": ride["route"], "color": ride["color"],
+                          "from": ride["from_stop"], "to": ride["to_stop"], "path": path}],
+            "from": ride["from"], "to": ride["to"],
+            "from_station": ride["from_stop"], "to_station": ride["to_stop"]}
+
+
 def _measure(legs, covered=None):
     """Option totals. `covered` maps leg index -> covered km."""
     covered = covered or {}
     walk = sum(l["km"] for l in legs if l["mode"] == "walk")
     cov = sum(covered.values())
-    low = sum(l["rm"][0] for l in legs if l["mode"] == "ehail")
-    high = sum(l["rm"][1] for l in legs if l["mode"] == "ehail")
+    low = sum(l["rm"][0] for l in legs if l["mode"] in ("ehail", "bus"))
+    high = sum(l["rm"][1] for l in legs if l["mode"] in ("ehail", "bus"))
     for l in legs:
         if l["mode"] == "train":
             low += l["fare"]
@@ -442,6 +463,8 @@ def _option_name(legs):
     names = []
     for l in legs:
         label = MODE_LABEL.get(l["mode"])
+        if l["mode"] == "bus":
+            label = f"Bus {l['route']}"
         if label and label not in names:
             names.append(label)
     if any(l["mode"] == "walk" for l in legs):
@@ -585,7 +608,7 @@ def _walk_target(legs, i):
     nxt = legs[i + 1] if i + 1 < len(legs) else None
     if nxt is None:
         return "your destination"
-    if nxt["mode"] == "train":
+    if nxt["mode"] in ("train", "bus"):
         st = nxt.get("from_station") or (nxt.get("segments") or [{}])[0].get("from")
         return station_name(st) if st else "the station"
     if nxt["mode"] == "ehail":
@@ -904,6 +927,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     mobility = prefs.get("mobility", False)
     use_train = prefs.get("train", True)
     use_ehail = prefs.get("ehail", True)
+    use_bus = prefs.get("bus", True)
     keep_dry = prefs.get("keep_dry", True)
     simulated = bool(prefs.get("simulate_rain"))
     o, d = (olat, olon), (dlat, dlon)
@@ -925,7 +949,8 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     # 1. candidates, ranked on straight-line estimates. A spec is (mode, a, b) for a street
     #    leg or ("train", rail_route_result, from_station, to_station).
     def est(specs):
-        legs = [_train_leg(s[1], s[2], s[3]) if s[0] == "train" else _street_leg(*s)
+        legs = [_train_leg(s[1], s[2], s[3]) if s[0] == "train"
+                else _bus_leg(s[1]) if s[0] == "bus" else _street_leg(*s)
                 for s in specs]
         m = _measure(legs)
         m["weather_penalty"] = RAIN_PENALTY_MIN_PER_KM * m["open_km"] if wet else 0
@@ -964,6 +989,16 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                     if pat not in best or sc < best[pat][0]:
                         best[pat] = (sc, specs)
         candidates += [best[p][1] for p in PATTERNS if p in best]
+    bus_rides = getattr(services, "bus_rides", None)
+    if use_bus and bus_rides is not None:
+        access = min(BUS_MAX_ACCESS_KM, MOBILITY_WALK_CAP if mobility else BUS_MAX_ACCESS_KM)
+        try:
+            rides = bus_rides(o, d, depart_ts, access, MAX_BUS_OPTIONS) or []
+        except Exception:
+            rides = []
+        for ride in rides:
+            candidates.append([("walk", o, tuple(ride["from"])), ("bus", ride),
+                               ("walk", tuple(ride["to"]), d)])
 
     # 2 + 3. refine street legs with the router (final candidates only; identical endpoints
     # are routed once), then measure cover on walk legs.
@@ -987,6 +1022,9 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         for s in specs:
             if s[0] == "train":
                 legs.append(_train_leg(s[1], s[2], s[3]))
+                continue
+            if s[0] == "bus":
+                legs.append(_bus_leg(s[1]))
                 continue
             mode, a, b = s
             tiny = mode == "walk" and haversine_km(a, b) < TINY_WALK_KM
@@ -1027,7 +1065,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     for op in kept:
         op["over_limit"] = over
     options = kept
-    if any(not l["routed"] for op in options for l in op["legs"] if l["mode"] != "train"):
+    if any(not l["routed"] for op in options for l in op["legs"] if l["mode"] in ("walk", "ehail")):
         notices.insert(0, NOTICE_UNROUTED)
     if not options:
         notices.append(NOTICE_NONE)

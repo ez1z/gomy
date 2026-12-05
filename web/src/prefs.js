@@ -6,6 +6,7 @@ export const DEFAULT_PREFS = {
   keep_dry: true,
   mobility: false,
   train: true,
+  bus: true,
   ehail: true,
 };
 
@@ -16,10 +17,11 @@ const VALID = {
   keep_dry: bool,
   mobility: bool,
   train: bool,
+  bus: bool,
   ehail: bool,
 };
 
-// Keep only the six known keys, each validated; anything else falls back to the default.
+// Keep only the known keys, each validated; anything else falls back to the default.
 export function sanitizePrefs(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const out = { ...DEFAULT_PREFS };

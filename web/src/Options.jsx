@@ -11,6 +11,9 @@ export const ICON = {
   train: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="6" y="4" width="12" height="13" rx="3" /><path d="M9 17l-1 2M15 17l1 2M9 9h6" /></svg>
   ),
+  bus: (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="5" y="4" width="14" height="13" rx="2.5" /><path d="M5 11h14M8 17v2.5M16 17v2.5M9 7.5h6" /></svg>
+  ),
   ehail: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 17h14v-5l-2-4H7l-2 4v5Z" /><circle cx="8.5" cy="17" r="1.5" /><circle cx="15.5" cy="17" r="1.5" /></svg>
   ),
@@ -28,6 +31,7 @@ function stripText(option) {
   return (option.legs ?? [])
     .map((l) => {
       const m = Math.round(l.min || 0);
+      if (l.mode === "bus") return `Bus ${l.segments?.[0]?.line ?? l.route ?? ""} ${m} min`;
       if (l.mode === "train") {
         const names = [...new Set((l.segments ?? []).map((s) => lineName(s.line)))];
         return `${names.join(" then ") || "Train"} ${m} min`;
@@ -58,7 +62,7 @@ function Strip({ option }) {
           <span key={label}>
             <span
               className={`legend-swatch swatch-${p.mode}`}
-              style={p.mode === "train" ? { "--line": p.color } : undefined}
+              style={p.mode === "train" || p.mode === "bus" ? { "--line": p.color } : undefined}
             />
             {label}
           </span>
@@ -80,7 +84,7 @@ function Steps({ option }) {
           <li key={i} className="step-row">
             <span
               className={`step-icon step-icon-${r.kind}`}
-              style={r.kind === "train" ? { "--line": r.color } : undefined}
+              style={r.kind === "train" || r.kind === "bus" ? { "--line": r.color } : undefined}
               aria-hidden="true"
             >
               {ICON[r.kind]}

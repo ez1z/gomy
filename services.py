@@ -97,6 +97,7 @@ def clear_caches():
         c.clear()
     with _locks_guard:
         _tripped.clear()
+    _last_request.clear()
 
 
 # ---- HTTP with per-host rate limiting ----
@@ -236,6 +237,30 @@ def _route_valhalla(profile, a, b):
     }
 
 
+_ROUTER_HOSTS = ((_route_osrm, "routing.openstreetmap.de"),
+                 (_route_valhalla, "valhalla1.openstreetmap.de"))
+
+
+def _router_order():
+    """OSRM first, unless it is down or Valhalla is free sooner: both allow one request
+    a second, so sharing the legs of a plan between them halves the wait."""
+    def ready_in(host):
+        if _is_down(host):
+            return math.inf
+        last = _last_request.get(host)
+        if last is None:
+            return 0.0
+        return max(0.0, HOST_INTERVALS.get(host, 0.0) - (_clock() - last))
+    order = sorted(_ROUTER_HOSTS, key=lambda bh: ready_in(bh[1]))
+    return [b for b, _ in order]
+
+
+def bus_rides(origin, dest, depart_ts, max_access_km, limit):
+    """Single-bus rides from the open GTFS feeds (see bus.py)."""
+    import bus
+    return bus.rides(origin, dest, depart_ts, max_access_km=max_access_km, limit=limit)
+
+
 def route(profile, a, b):
     """Router result for a -> b (lat, lon), or None when both street routers fail.
 
@@ -247,7 +272,7 @@ def route(profile, a, b):
     if hit is not None:
         return hit
     result = None
-    for backend in (_route_osrm, _route_valhalla):
+    for backend in _router_order():
         try:
             result = backend(profile, a, b)
         except Exception:

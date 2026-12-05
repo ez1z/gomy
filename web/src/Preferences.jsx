@@ -47,10 +47,11 @@ export const STEPS = [
     key: "transport",
     kicker: "Transport",
     title: "How can you get around?",
-    note: "Walking is always included. Pick one or both.",
+    note: "Walking is always included. Pick any you would use.",
     multi: true,
     choices: [
       { value: "train", label: "Train", sub: "LRT, MRT, Monorail and BRT", icon: "train" },
+      { value: "bus", label: "Bus", sub: "Rapid KL and MRT feeder buses", icon: "bus" },
       { value: "ehail", label: "Grab / Bolt", sub: "E-hailing rides", icon: "car" },
     ],
   },
@@ -67,6 +68,7 @@ const ICONS = {
   cloud: <><path d="M7 17h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 10a3.5 3.5 0 0 0 1 7Z" /><path d="M9 20l-.5 1.5M13 20l-.5 1.5" /></>,
   access: <><circle cx="11" cy="4.5" r="1.8" /><path d="M11 7v6h5l2 5M11 10h4" /><path d="M8.5 11.5a5 5 0 1 0 6.5 6.5" /></>,
   train: <><rect x="6" y="3.5" width="12" height="13" rx="3" /><path d="M9 16.5 7.5 20M15 16.5l1.5 3.5M9 8.5h6M9 13h.01M15 13h.01" /></>,
+  bus: <><rect x="5" y="3.5" width="14" height="14" rx="2.5" /><path d="M5 11h14M8 17.5V20M16 17.5V20M8.5 14.5h.01M15.5 14.5h.01M9 7h6" /></>,
   car: <><path d="M4.5 16.5h15V12l-2-4.5h-11l-2 4.5v4.5Z" /><circle cx="8" cy="16.5" r="1.6" /><circle cx="16" cy="16.5" r="1.6" /><path d="M4.5 12h15" /></>,
 };
 
@@ -91,7 +93,7 @@ export default function Preferences({ initial, onSave, onCancel, returnFocusTo }
   const editing = !!initial;
   const q = STEPS[step];
   const last = step === STEPS.length - 1;
-  const noTransportWarning = !draft.train && !draft.ehail;
+  const noTransportWarning = !draft.train && !draft.bus && !draft.ehail;
 
   useEffect(() => {
     const back = returnFocusTo?.current;

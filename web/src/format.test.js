@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries,
+import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries, busLine, walkTarget,
   clockLabel, departLabel, hazardLabel, hazardBadges, hazardList, klLocalIso, departOptions, departBounds, resolveDepart, departKey, departError,
   DEPART_CHOICES, MSG_DEPART_PAST, MSG_DEPART_FAR } from "./format.js";
 
@@ -413,5 +413,38 @@ describe("departure choices", () => {
     expect(departError("2026-12-05T17:10", now)).toBe(MSG_DEPART_PAST);
     expect(departError("2026-12-08T17:30", now)).toBe("");
     expect(departError("2026-12-08T17:31", now)).toBe(MSG_DEPART_FAR);
+  });
+});
+
+describe("bus legs", () => {
+  const busLeg = {
+    mode: "bus", min: 15, ride_min: 12, wait_min: 3, n_stops: 6, rm: [1, 3], fare_estimated: true,
+    board_at: "2026-12-07T07:42:00+08:00", route: "T789",
+    segments: [{ line: "T789", color: "E11D48", from: "KL SENTRAL", to: "PAVILION KL", path: [[3.1, 101.6], [3.2, 101.7]] }],
+    from_station: "KL SENTRAL", to_station: "PAVILION KL",
+  };
+  const option = {
+    legs: [
+      { mode: "walk", min: 5, km: 0.4, path: [[3.1, 101.6]] },
+      busLeg,
+      { mode: "walk", min: 3, km: 0.2, path: [[3.2, 101.7]] },
+    ],
+  };
+
+  it("names the bus and its stops", () => {
+    expect(lineName(busLine("T789"))).toBe("Bus T789");
+    expect(walkTarget(option.legs, 0)).toBe("KL Sentral");
+    const rows = stepRows(option);
+    expect(rows[1].kind).toBe("bus");
+    expect(rows[1].action).toBe("Take Bus T789 to Pavilion KL");
+    expect(rows[1].meta).toBe("Next bus 7:42am · 12 min ride · 6 stops · about RM1–3 fare (estimate)");
+    expect(rows[1].color).toBe("#E11D48");
+  });
+
+  it("shows the bus in the strip, legend and summary", () => {
+    const parts = stripParts(option);
+    expect(parts.map((p) => p.mode)).toEqual(["walk", "bus", "walk"]);
+    expect(legendEntries(parts).map(([l]) => l)).toEqual(["Walk", "Bus T789"]);
+    expect(modeSummary(option).map((m) => m.label)).toEqual(["Walk", "Bus T789", "Walk"]);
   });
 });

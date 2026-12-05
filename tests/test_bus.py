@@ -1,0 +1,228 @@
+import io
+import zipfile
+from datetime import datetime
+
+import pytest
+
+import bus
+import engine
+
+KL = engine.KL_TZ
+# A straight east-west line of stops 1 km apart near KL Sentral.
+STOPS = [("S%d" % i, "Stop %d" % i, 3.134, 101.686 + 0.009 * i) for i in range(6)]
+
+
+def gtfs_zip(extra=None, stop_times=None, calendar=None):
+    files = {
+        "agency.txt": "agency_id,agency_name\nA,Rapid KL\n",
+        "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\n"
+        + "".join(f"{i},{n},{la},{lo}\n" for i, n, la, lo in STOPS),
+        "routes.txt": "route_id,route_short_name,route_long_name,route_color\n"
+        "R1,T100,KL Sentral - Bangsar,E11D48\nR2,T200,Slow loop,\n",
+        "trips.txt": "route_id,service_id,trip_id\n"
+        "R1,WK,t1\nR1,WK,t2\nR1,SAT,t3\nR2,WK,slow\nR1,WK,back\n",
+        "calendar.txt": calendar or (
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+            "start_date,end_date\nWK,1,1,1,1,1,0,0,20260101,20271231\n"
+            "SAT,0,0,0,0,0,1,0,20260101,20271231\n"),
+    }
+    rows = stop_times or (
+        # t1 07:00, t2 07:20 along S0..S5, 3 min per stop; S2 has no time (interpolated)
+        [("t1", i, f"07:{i * 3:02d}:00" if i != 2 else "") for i in range(6)]
+        + [("t2", i, f"07:{20 + i * 3:02d}:00") for i in range(6)]
+        + [("t3", i, f"09:{i * 3:02d}:00") for i in range(6)]
+        # slow route: 10 min per stop
+        + [("slow", i, f"07:{i * 10:02d}:00") for i in range(6)]
+        # opposite direction
+        + [("back", 5 - i, f"08:{i * 3:02d}:00") for i in range(6)]
+    )
+    files["stop_times.txt"] = "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" + "".join(
+        f"{t},{tm},{tm},S{s},{k}\n" for k, (t, s, tm) in enumerate(rows))
+    files.update(extra or {})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+    return buf.getvalue()
+
+
+def ts(day, hour, minute=0):
+    return int(datetime(2026, 12, day, hour, minute, tzinfo=KL).timestamp())
+
+
+@pytest.fixture
+def feed():
+    return bus.load_feed(gtfs_zip(), "rapid-bus-kl", "Rapid KL")
+
+
+def test_load_patterns_and_interpolation(feed):
+    pats = [p for p in feed.patterns if feed.routes[p["route"]]["short"] == "T100"]
+    # forward (t1, t2, t3 share a pattern) and backward
+    assert len(pats) == 2
+    fwd = next(p for p in pats if feed.stops[p["stops"][0]][0] == "S0")
+    assert fwd["offsets"] == [0, 3, 6, 9, 12, 15]
+    assert fwd["starts"] == {"WK": [7 * 3600, 7 * 3600 + 1200], "SAT": [9 * 3600]}
+    assert feed.routes["R1"]["color"] == "#E11D48"
+    assert feed.routes["R2"]["color"].startswith("#")
+
+
+def test_ride_uses_next_weekday_departure(feed):
+    # Monday 7 Dec 2026, 06:58: walk to S0 (~0 km), next bus 07:00
+    o, d = (3.134, 101.686), (3.134, 101.686 + 0.009 * 4)
+    [best, *_] = bus.rides(o, d, ts(7, 6, 58), feeds=[feed])
+    assert best["route"] == "T100" and best["operator"] == "Rapid KL"
+    assert best["from_stop"] == "Stop 0" and best["to_stop"] == "Stop 4"
+    assert best["ride_min"] == 12 and best["n_stops"] == 4
+    assert datetime.fromtimestamp(best["board_ts"], KL).strftime("%H:%M") == "07:00"
+    assert best["fare_estimated"] is True and best["fare"] is None
+    assert len(best["path"]) == 5
+    # the slow route is offered after the fast one
+    routes = [r["route"] for r in bus.rides(o, d, ts(7, 6, 58), feeds=[feed])]
+    assert routes[0] == "T100" and "T200" in routes
+
+
+def test_ride_respects_service_days_and_max_wait(feed):
+    o, d = (3.134, 101.686), (3.134, 101.686 + 0.009 * 4)
+    # Saturday 12 Dec at 08:50: only the 09:00 Saturday trip runs
+    [r] = [x for x in bus.rides(o, d, ts(12, 8, 50), feeds=[feed]) if x["route"] == "T100"]
+    assert datetime.fromtimestamp(r["board_ts"], KL).strftime("%H:%M") == "09:00"
+    # Sunday: nothing runs
+    assert bus.rides(o, d, ts(13, 8, 50), feeds=[feed]) == []
+    # Monday 03:00: first bus is 4 h away, longer than the wait limit
+    assert bus.rides(o, d, ts(7, 3, 0), feeds=[feed]) == []
+
+
+def test_direction_matters(feed):
+    # S4 -> S0 only uses the "back" trip at 08:xx
+    o, d = (3.134, 101.686 + 0.009 * 4), (3.134, 101.686)
+    rides = bus.rides(o, d, ts(7, 7, 55), feeds=[feed])
+    assert [r["route"] for r in rides] == ["T100"]
+    assert datetime.fromtimestamp(rides[0]["board_ts"], KL).strftime("%H:%M") == "08:03"
+
+
+def test_frequencies_and_fares():
+    extra = {
+        "frequencies.txt": "trip_id,start_time,end_time,headway_secs\nt1,06:00:00,08:00:00,600\n",
+        "fare_attributes.txt": "fare_id,price,currency_type\nF1,1.50,MYR\n",
+        "fare_rules.txt": "fare_id,route_id\nF1,R1\n",
+    }
+    feed = bus.load_feed(gtfs_zip(extra), "x", "X")
+    fwd = next(p for p in feed.patterns if p["route"] == "R1" and feed.stops[p["stops"][0]][0] == "S0")
+    assert fwd["starts"]["WK"][:3] == [6 * 3600, 6 * 3600 + 600, 6 * 3600 + 1200]
+    assert feed.fare("R1") == (1.5, False)
+    assert feed.fare("R2") == (None, True)
+
+
+def test_feeds_for_only_picks_feeds_in_the_area(monkeypatch):
+    started = []
+    monkeypatch.setattr(bus, "start_background_load", lambda ids: started.append(list(ids)))
+    monkeypatch.setattr(bus, "_feeds", {})
+    monkeypatch.setattr(bus, "_status", {})
+    assert bus.feeds_for([(3.14, 101.69)]) == []
+    assert started == [["rapid-bus-kl", "rapid-bus-mrtfeeder"]]
+    started.clear()
+    bus.feeds_for([(5.41, 100.33)])  # George Town
+    assert started == [["rapid-bus-penang"]]
+
+
+def test_load_marks_failed_without_network(monkeypatch, tmp_path):
+    monkeypatch.setattr(bus, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(bus, "_status", {})
+    monkeypatch.setattr(bus, "_feeds", {})
+
+    def boom(*a, **k):
+        raise OSError("offline")
+
+    monkeypatch.setattr(bus.urllib.request, "urlopen", boom)
+    bus.load("mybas-johor")
+    assert bus.status()["mybas-johor"] == "failed"
+
+
+def test_load_uses_cached_zip(monkeypatch, tmp_path):
+    monkeypatch.setattr(bus, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(bus, "_status", {})
+    monkeypatch.setattr(bus, "_feeds", {})
+    (tmp_path / "rapid-bus-kl.zip").write_bytes(gtfs_zip())
+    monkeypatch.setattr(bus.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
+    bus.load("rapid-bus-kl")
+    assert bus.status()["rapid-bus-kl"] == "ready"
+    assert bus._feeds["rapid-bus-kl"].operator == "Rapid KL"
+
+
+# ---- planner integration ----
+
+def fake_ride(o_stop, d_stop, wait=4, ride=10, fare=None, route="T789"):
+    return {"operator": "Rapid KL", "feed": "rapid-bus-kl", "route": route,
+            "route_long": "KL Sentral - Pavilion", "color": "#E11D48",
+            "from_stop": "Stop A", "to_stop": "Stop B", "from": list(o_stop), "to": list(d_stop),
+            "path": [list(o_stop), [o_stop[0], d_stop[1]], list(d_stop)], "n_stops": 6,
+            "board_ts": 0, "wait_min": wait, "ride_min": ride, "fare": fare,
+            "fare_estimated": fare is None, "total": 0}
+
+
+class BusServices:
+    def __new__(cls, rides, **kw):
+        import test_engine
+        svc = test_engine.FakeServices(**kw)
+        svc.bus_calls = []
+
+        def bus_rides(o, d, depart_ts, access, limit):
+            svc.bus_calls.append((o, d, depart_ts, access, limit))
+            return rides
+        svc.bus_rides = bus_rides
+        return svc
+
+
+def bus_plan(rides, **prefs):
+    import test_engine
+    svc = BusServices(rides)
+    res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION,
+                      test_engine.prefs(**prefs), services=svc)
+    return res, svc
+
+
+def test_bus_option_in_plan():
+    import test_engine
+    o, d = test_engine.KL_SENTRAL, test_engine.PAVILION
+    ride = fake_ride((o[0] + 0.001, o[1]), (d[0] - 0.001, d[1]), wait=3, ride=12)
+    res, svc = bus_plan([ride], train=False, ehail=False)
+    names = [op["name"] for op in res["options"]]
+    assert "Bus T789 + Walk" in names
+    op = next(op for op in res["options"] if op["name"] == "Bus T789 + Walk")
+    walk1, b, walk2 = op["legs"]
+    assert (walk1["mode"], b["mode"], walk2["mode"]) == ("walk", "bus", "walk")
+    assert b["min"] == 15 and b["wait_min"] == 3 and b["ride_min"] == 12
+    assert b["rm"] == [1.0, 3.0] and b["fare_estimated"] is True
+    assert op["cost"] == [1.0, 3.0]
+    assert b["segments"][0]["line"] == "T789"
+    assert walk1["routed"] and walk2["routed"]
+    assert svc.bus_calls[0][3] == engine.BUS_MAX_ACCESS_KM
+
+
+def test_bus_fare_from_feed_and_bus_toggle():
+    import test_engine
+    o, d = test_engine.KL_SENTRAL, test_engine.PAVILION
+    ride = fake_ride((o[0] + 0.001, o[1]), (d[0] - 0.001, d[1]), fare=1.5)
+    res, _ = bus_plan([ride], train=False, ehail=False)
+    op = next(op for op in res["options"] if op["name"].startswith("Bus"))
+    assert op["cost"] == [1.5, 1.5] and op["legs"][1]["fare_estimated"] is False
+    res, svc = bus_plan([ride], train=False, ehail=False, bus=False)
+    assert not any(op["name"].startswith("Bus") for op in res["options"])
+    assert svc.bus_calls == []
+
+
+def test_mobility_limits_bus_stop_walk():
+    _, svc = bus_plan([], mobility=True)
+    assert svc.bus_calls[0][3] == engine.MOBILITY_WALK_CAP
+
+
+def test_bus_seam_failure_is_ignored():
+    import test_engine
+    svc = test_engine.FakeServices()
+
+    def boom(*a):
+        raise RuntimeError("feed broken")
+    svc.bus_rides = boom
+    res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(),
+                      services=svc)
+    assert res["options"]
