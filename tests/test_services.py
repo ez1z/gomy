@@ -509,7 +509,7 @@ def test_forecast_malformed_is_none_and_not_cached(monkeypatch, payload):
     assert services.forecast(3.14, 101.69) is None
     assert services.air_quality(3.14, 101.69) is None
     assert services.forecast(3.14, 101.69) is None
-    assert len(calls) == 3
+    assert len([u for u in calls if "open-meteo" in u]) == 3  # nothing cached
 
 
 def test_forecast_and_air_failure_none(monkeypatch):
@@ -532,3 +532,63 @@ def test_forecast_breaker_per_host(monkeypatch):
     assert services.air_quality(3.34, 101.39) is None  # breaker open: no request
     assert services.forecast(3.14, 101.69) is not None
     assert len(calls) == 2
+
+
+# ---- MET Norway fallback for the hourly forecast ----
+
+def _metno(symbol="rain", precip=1.2, prob=None):
+    nxt = {"summary": {"symbol_code": symbol}, "details": {"precipitation_amount": precip}}
+    if prob is not None:
+        nxt["details"]["probability_of_precipitation"] = prob
+    return {"properties": {"timeseries": [
+        {"time": "2026-12-05T10:00:00Z", "data": {
+            "instant": {"details": {"air_temperature": 29.5, "wind_speed_of_gust": 5.0}},
+            "next_1_hours": nxt}},
+        {"time": "2026-12-05T09:00:00Z", "data": {
+            "instant": {"details": {"air_temperature": 30.0}},
+            "next_1_hours": {"summary": {"symbol_code": "clearsky_day"}, "details": {"precipitation_amount": 0}}}},
+        {"time": "2026-12-08T00:00:00Z", "data": {"instant": {"details": {}}, "next_6_hours": {}}},
+        {"time": "junk", "data": {}},
+    ]}}
+
+
+def test_metno_rows_maps_symbols_and_skips_six_hour_steps():
+    rows = services.metno_rows(_metno())
+    assert [r["t"] for r in rows] == [1796461200, 1796464800]  # 09:00 and 10:00 UTC
+    dry, wet = rows
+    assert dry["code"] == 0 and dry["prob"] == 0 and dry["is_day"] == 1
+    assert wet["code"] == 63 and wet["prob"] == 75 and wet["precip"] == 1.2
+    assert wet["gust"] == 18.0 and wet["feels"] == 29.5
+
+
+def test_metno_rows_prefers_given_probability_and_reads_thunder():
+    rows = services.metno_rows(_metno("heavyrainshowersandthunder_night", 3.0, prob=62))
+    assert rows[-1]["code"] == 95 and rows[-1]["prob"] == 62 and rows[-1]["is_day"] == 0
+    assert services.metno_rows({"nope": 1}) is None
+    assert services.metno_rows(None) is None
+
+
+def test_forecast_falls_back_to_metno(monkeypatch):
+    calls = []
+
+    def fake(url, timeout=12):
+        calls.append(url)
+        if "open-meteo" in url:
+            raise OSError("blocked")
+        return _metno()
+
+    monkeypatch.setattr(services, "http_get_json", fake)
+    rows = services.forecast(3.14, 101.69)
+    assert rows and rows[-1]["prob"] == 75
+    assert any("api.met.no" in u for u in calls)
+    assert services.WEATHER_SOURCE["last"] == "met.no"
+    n = len(calls)
+    services.forecast(3.14, 101.69)  # met.no result is cached
+    assert sum("api.met.no" in u for u in calls[n:]) == 0
+
+
+def test_forecast_none_when_both_fail(monkeypatch):
+    def boom(url, timeout=12):
+        raise OSError("down")
+    monkeypatch.setattr(services, "http_get_json", boom)
+    assert services.forecast(3.0, 101.5) is None

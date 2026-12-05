@@ -28,7 +28,7 @@ app = FastAPI(title="Gomy", lifespan=lifespan)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "weather": dict(services.WEATHER_SOURCE)}
 
 
 DEPART_PAST_SLACK = timedelta(minutes=10)
