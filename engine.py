@@ -52,6 +52,7 @@ OFF_MODE_PENALTY_MIN = 10
 BREAK_PENALTY_MIN = 15
 # A station this far away on foot is still walkable, but a feeder bus to it is offered too.
 FEEDER_BUS_OVER_KM = 0.7
+FEEDER_WALK_OK_MIN = 15   # a walk to a feeder bus up to this long is never called pointless
 RELAX_WHEN_NOTHING_FITS = True  # score cost of using a mode the user turned off
 TRAIN_STATIONS_EACH_END = 4
 MAX_TRAIN_OPTIONS = 5
@@ -517,13 +518,13 @@ OFF_MODE_TEXT = {"ehail": "Uses Grab/Bolt, which you turned off",
 
 
 def _pointless_feeder(option):
-    """A bus to a train that takes longer to walk to than it rides: walking to the
-    station is about as good, so it only adds a change."""
+    """A bus to a train that is a long walk away and takes over twice as long to walk to
+    as it rides: walking to the station is about as good, so it only adds a change."""
     legs = option["legs"]
     for i, leg in enumerate(legs):
         if (leg["mode"] == "bus" and 0 < i and legs[i - 1]["mode"] == "walk"
                 and any(l["mode"] == "train" for l in legs[i + 1:])
-                and legs[i - 1]["min"] > leg.get("ride_min", leg["min"])):
+                and legs[i - 1]["min"] > max(FEEDER_WALK_OK_MIN, 2 * leg.get("ride_min", leg["min"]))):
             return True
     return False
 
