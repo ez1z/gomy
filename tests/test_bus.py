@@ -282,7 +282,11 @@ def test_bus_fare_from_feed_and_bus_toggle():
     res, _ = bus_plan([ride], train=False, ehail=False)
     op = next(op for op in res["options"] if op["name"].startswith("Bus"))
     assert op["cost"] == [1.5, 1.5] and op["legs"][1]["fare_estimated"] is False
-    res, svc = bus_plan([ride], train=False, ehail=False, bus=False)
+    res, svc = bus_plan([ride], train=False, ehail=False, bus=False, walk="lots")
+    buses = [op for op in res["options"] if op["name"].startswith("Bus")]
+    # with every other way off the walk breaks the settings, so the bus comes back marked
+    assert buses and all("Uses a bus, which you turned off" in op["breaks"] for op in buses)
+    res, svc = bus_plan([ride], bus=False)
     assert not any(op["name"].startswith("Bus") for op in res["options"])
     assert svc.bus_calls == []
 
