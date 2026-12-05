@@ -7,7 +7,6 @@ Live demo: https://gomy-bnit.onrender.com (Render free plan, so the first visit 
 ## Run the backend
 
 ```
-cd gomy
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
 uvicorn app:app --host 0.0.0.0 --port 8000
@@ -16,7 +15,6 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 ## Tests
 
 ```
-cd gomy
 .venv/Scripts/python -m pip install -r requirements-dev.txt
 .venv/Scripts/python -m pytest -q      # backend
 cd web && npm test                      # frontend (vitest)
@@ -29,21 +27,20 @@ cd web && npm test                      # frontend (vitest)
 ## Frontend dev server
 
 ```
-cd gomy/web
+cd web
 npm install
 npm run dev
 ```
 
-The dev server proxies `/api` to `http://localhost:8000`. `npm run build` writes `gomy/web/dist`, which is committed (the backend serves it, and Render does not run a Node build).
+The dev server proxies `/api` to `http://localhost:8000`. `npm run build` writes `web/dist`, which is committed (the backend serves it, and Render does not run a Node build).
 
-On networks where registry.npmjs.org is blocked, `gomy/web/.npmrc` points npm at registry.yarnpkg.com.
+On networks where registry.npmjs.org is blocked, `web/.npmrc` points npm at registry.yarnpkg.com.
 
 ## Deploy
 
 ### A. Laptop only (safest)
 
 ```
-cd gomy
 .venv/Scripts/python -m uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
@@ -54,14 +51,12 @@ Start uvicorn with `GOMY_PROXY_HOPS=1` set, then in another terminal start the t
 bash:
 
 ```
-cd gomy
 GOMY_PROXY_HOPS=1 .venv/Scripts/python -m uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
 PowerShell:
 
 ```
-cd gomy
 $env:GOMY_PROXY_HOPS="1"; .venv\Scripts\python -m uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
@@ -75,7 +70,7 @@ HTTPS makes "My location" work on phones. Anyone with the link can reach the app
 
 ### C. Render free web service
 
-`gomy/render.yaml` is a Render Blueprint (free plan, Python 3.14.2, rootDir `gomy`); set the Blueprint path to `gomy/render.yaml`. Pushes to `main` auto-deploy. Or create the service by hand:
+`render.yaml` is a Render Blueprint (free plan, Python 3.14.2, repo root); set the Blueprint path to `render.yaml`. Pushes to `main` auto-deploy. Or create the service by hand:
 
 - Build: `pip install -r requirements.txt`
 - Start: `uvicorn app:app --host 0.0.0.0 --port $PORT`
@@ -106,7 +101,7 @@ curl -X POST -H "X-Admin-Token: $GOMY_ADMIN_TOKEN" https://YOUR-HOST/api/reports
 
 - Run each demo trip once so its routes are cached.
 - Restarting the server clears the cache.
-- Seed the demo report with `python tools/seed_demo.py` (from `gomy`; respects `GOMY_DB`). It adds one "no shelter" report near Bukit Bintang station for the KL Sentral to Bukit Bintang trip, and skips itself if it already exists.
+- Seed the demo report with `python tools/seed_demo.py` (from the repo root; respects `GOMY_DB`). It adds one "no shelter" report near Bukit Bintang station for the KL Sentral to Bukit Bintang trip, and skips itself if it already exists.
 - Keep a screen recording in case the Wi-Fi fails.
 
 ## Known limits
@@ -123,4 +118,4 @@ curl -X POST -H "X-Admin-Token: $GOMY_ADMIN_TOKEN" https://YOUR-HOST/api/reports
 | Rate-limit windows reset on restart | Limits use a per-process IP-hash key, so a restart clears them | Open |
 | SQLite file and uploads are lost on Render free | Reports and shared trips vanish on restart or redeploy | Open: persistent disk or a managed database |
 | This GitHub repo uses the SHA-256 object format | Some hosts may not clone it | Render clones it fine; for other hosts, mirror to a SHA-1 repo |
-| npm registry blocked on some networks | `npm install` fails | `gomy/web/.npmrc` uses registry.yarnpkg.com |
+| npm registry blocked on some networks | `npm install` fails | `web/.npmrc` uses registry.yarnpkg.com |

@@ -1,6 +1,6 @@
 """Seed one demo report on the KL Sentral -> Bukit Bintang walk path.
 
-Usage (from gomy/):  python tools/seed_demo.py     (respects GOMY_DB / GOMY_UPLOADS)
+Usage (from the repo root):  python tools/seed_demo.py     (respects GOMY_DB / GOMY_UPLOADS)
 Safe to run repeatedly: it does nothing if the demo report already exists.
 """
 import sys

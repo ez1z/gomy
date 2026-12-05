@@ -81,7 +81,7 @@ flowchart LR
 ### Today (Built)
 
 ```
-gomy/
+(repo root)/
   app.py            API routes, input limits, serves web/dist
   engine.py         candidates, rail search, ranking, price estimates
   services.py       routing, rain, place search, covered walkways
@@ -115,7 +115,7 @@ gomy/
 ### When it grows (Proposed)
 
 ```
-gomy/
+(repo root)/
   api/
     main.py
     routes/      plan.py, search.py, reports.py, trips.py
