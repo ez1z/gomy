@@ -14,15 +14,22 @@ export function sheetHeights(viewportH, midPx) {
 // Where a released drag settles: a flick moves one step from where it started,
 // otherwise the nearest resting height wins.
 export function snapSheet(height, heights, velocity = 0, from = "mid") {
-  const i = ORDER.indexOf(from);
-  if (velocity > FLICK) return ORDER[Math.max(0, i - 1)]; // dragged down fast
-  if (velocity < -FLICK) return ORDER[Math.min(ORDER.length - 1, i + 1)]; // up fast
+  // A flick goes to the next resting height past where the sheet was let go, in the
+  // direction of the flick, and never back past where the drag began.
+  if (Math.abs(velocity) > FLICK) {
+    const up = velocity < 0;
+    const start = ORDER.indexOf(from);
+    const ahead = ORDER.filter((k, i) => (up ? i > start && heights[k] >= height - 1 : i < start && heights[k] <= height + 1));
+    if (ahead.length) return up ? ahead[0] : ahead[ahead.length - 1];
+    const passed = ORDER.filter((k, i) => (up ? i > start : i < start));
+    if (passed.length) return up ? passed[passed.length - 1] : passed[0];
+    return from;
+  }
   let best = "mid";
   for (const k of ORDER) if (Math.abs(heights[k] - height) < Math.abs(heights[best] - height)) best = k;
   return best;
 }
 
-// A tap on the handle: from the middle it lowers to show the map; otherwise it goes back to the middle.
 export function tapSheet(state) {
   return state === "mid" ? "peek" : "mid";
 }
