@@ -261,6 +261,11 @@ def bus_rides(origin, dest, depart_ts, max_access_km, limit):
     return bus.rides(origin, dest, depart_ts, max_access_km=max_access_km, limit=limit)
 
 
+def bus_wait_ready(points):
+    import bus
+    bus.wait_ready(points)
+
+
 def bus_area_state(points):
     import bus
     return bus.area_state(points)

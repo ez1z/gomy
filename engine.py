@@ -31,6 +31,20 @@ WALK_MAX_ACCESS_KM = 2.5
 PLAN_DEADLINE_S = 20     # after this, remaining street legs use straight-line estimates
 TINY_WALK_KM = 0.03      # straight-line walks shorter than this are not routed
 RM_PER_MIN = {"budget": 6.0, "mix": 2.0, "fastest": 0.5}   # minutes one ringgit is worth
+# Walking is costly to the people Gomy serves, so each walking minute also counts extra
+# minutes in the score, by the walk setting (mobility users weigh it most).
+WALK_WEIGHT = {"little": 2.0, "some": 1.0, "lots": 0.4}
+MOBILITY_WALK_WEIGHT = 3.0
+TRANSFER_PENALTY_MIN = 4   # per change between vehicles (or train lines)
+# Longest walk to or from one station or bus stop, by the walk setting. A station
+# further than this is reached by bus or Grab/Bolt instead, never by a long walk.
+ACCESS_WALK_KM = {"little": 0.5, "some": 1.0, "lots": 1.5}
+TRAIN_STATIONS_EACH_END = 4
+MAX_TRAIN_OPTIONS = 5
+ACCESS_ROUTED_SLACK = 1.35  # a routed walk may run this much past the cap before it is dropped
+# A Grab/Bolt + train trip is only offered when it saves real money over Grab/Bolt alone.
+HYBRID_MAX_COST_SHARE = 0.75
+HYBRID_MIN_FASTER_MIN = 5
 RAIN_PENALTY_MIN_PER_KM = 15
 RAIL_ZIP = Path(__file__).resolve().parent / "rail.zip"
 
@@ -372,9 +386,9 @@ TRAIN_CLOSED_HOURS = (0, 6)    # KL hours with no Rapid KL rail service
 _clock = time.monotonic
 MODE_LABEL = {"ehail": "Grab/Bolt", "train": "Train", "bus": "Bus"}
 BUS_FARE_ESTIMATE = (1.0, 3.0)   # RM, when the bus feed publishes no fares
-MAX_BUS_OPTIONS = 2
+MAX_BUS_OPTIONS = 3
 BUS_MAX_ACCESS_KM = 1.0
-PATTERNS = [("walk", "walk"), ("ehail", "walk"), ("walk", "ehail"), ("ehail", "ehail")]
+BUS_MAX_WAIT_MIN = 45
 
 
 def ehail_rm(km, drive_min):
@@ -415,10 +429,11 @@ def _train_leg(rr, st_from, st_to):
             "from_station": st_from["name"], "to_station": st_to["name"]}
 
 
-def _bus_leg(ride, wait_min=None):
-    """A bus leg; `wait_min` (minutes at the stop) replaces the feed-time estimate once the
-    walk to the stop is known."""
+def _bus_leg(ride, wait_min=None, board_ts=None):
+    """A bus leg; `wait_min` (minutes at the stop) and `board_ts` (the bus caught) replace
+    the feed-time estimate once the legs before the stop are known."""
     wait = ride["wait_min"] if wait_min is None else wait_min
+    board_ts = ride["board_ts"] if board_ts is None else board_ts
     fare = ride.get("fare")
     est = fare is None
     rm = list(BUS_FARE_ESTIMATE) if est else [fare, fare]
@@ -426,7 +441,7 @@ def _bus_leg(ride, wait_min=None):
     return {"mode": "bus", "min": int(round(wait + ride["ride_min"])),
             "wait_min": int(round(wait)), "ride_min": int(round(ride["ride_min"])),
             "km": round(path_length_km(path), 2), "rm": rm, "fare_estimated": est,
-            "board_ts": ride["board_ts"], "board_at": _iso(ride["board_ts"]),
+            "board_ts": board_ts, "board_at": _iso(board_ts),
             "operator": ride["operator"],
             "route": ride["route"], "route_long": ride.get("route_long", ""),
             "n_stops": ride["n_stops"],
@@ -453,10 +468,29 @@ def _measure(legs, covered=None):
             "open_km": max(0.0, round(walk - cov, 2))}
 
 
-def score(option, priority):
-    """Lower is better. Weather adds option["weather_penalty"] minutes."""
+def walk_weight(walk="some", mobility=False):
+    return MOBILITY_WALK_WEIGHT if mobility else WALK_WEIGHT.get(walk, WALK_WEIGHT["some"])
+
+
+def changes(option):
+    """Number of changes between vehicles, counting train line changes."""
+    rides = 0
+    for leg in option.get("legs", ()):
+        if leg["mode"] == "train":
+            rides += max(1, len(leg.get("segments") or ()))
+        elif leg["mode"] in ("bus", "ehail"):
+            rides += 1
+    return max(0, rides - 1)
+
+
+def score(option, priority, walk="some", mobility=False):
+    """Lower is better: minutes, money by priority, walking by the walk setting, changes,
+    and weather (option["weather_penalty"] minutes)."""
     mean_cost = (option["cost"][0] + option["cost"][1]) / 2
+    walk_min = option.get("walk_km", 0) / WALK_KMH * 60
     return (option["minutes"] + RM_PER_MIN[priority] * mean_cost
+            + walk_weight(walk, mobility) * walk_min
+            + TRANSFER_PENALTY_MIN * changes(option)
             + option.get("weather_penalty", 0))
 
 
@@ -543,6 +577,43 @@ def _dominated(b, a):
 def drop_dominated(options):
     return [b for b in options
             if not any(a is not b and _dominated(b, a) for a in options)]
+
+
+def _access_ok(option, max_km):
+    """No walk to or from a vehicle is longer than max_km (a walk-only trip is judged by
+    the total walking limit alone)."""
+    legs = option["legs"]
+    if len(legs) < 2:
+        return True
+    return all(l["km"] <= max_km for l in legs if l["mode"] == "walk")
+
+
+def _drop_pointless_hybrids(options):
+    """Drop a Grab/Bolt + train or bus trip that costs nearly as much as Grab/Bolt door to
+    door without being clearly faster: nobody wants to pay for a ride and still change."""
+    direct = next((o for o in options if [l["mode"] for l in o["legs"]] == ["ehail"]), None)
+    if direct is None:
+        return options
+    out = []
+    for o in options:
+        modes = {l["mode"] for l in o["legs"]}
+        if (o is not direct and "ehail" in modes and modes & {"train", "bus"}
+                and _mean_cost(o) >= HYBRID_MAX_COST_SHARE * _mean_cost(direct)
+                and o["minutes"] > direct["minutes"] - HYBRID_MIN_FASTER_MIN):
+            continue
+        out.append(o)
+    return out
+
+
+def _one_per_name(options):
+    """Keep the best of options that read the same (e.g. two Train + Walk trips)."""
+    seen, out = set(), []
+    for o in options:
+        if o["name"] in seen:
+            continue
+        seen.add(o["name"])
+        out.append(o)
+    return out
 
 
 def _boards_train_when_closed(option, depart_ts):
@@ -961,12 +1032,67 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         m["weather_penalty"] = RAIN_PENALTY_MIN_PER_KM * m["open_km"] if wet else 0
         return m
 
+    cap = MOBILITY_WALK_CAP if mobility else ACCESS_WALK_KM.get(walk_pref, ACCESS_WALK_KM["some"])
+    bus_access = min(BUS_MAX_ACCESS_KM, cap)
+    bus_rides = getattr(services, "bus_rides", None) if use_bus else None
+    bus_state = None
+    if bus_rides is not None:
+        state_of = getattr(services, "bus_area_state", None)
+        wait_ready = getattr(services, "bus_wait_ready", None)
+        try:
+            if wait_ready is not None:
+                wait_ready([o, d])  # a cold start may still be loading the timetables
+            bus_state = state_of([o, d]) if state_of else None
+        except Exception:
+            bus_state = None
+
+    def rides_between(a, b, at_ts, limit):
+        try:
+            return bus_rides(a, b, at_ts, bus_access, limit) or []
+        except Exception:
+            return []
+
+    def rank(specs):
+        return score({**est(specs), "legs": [{"mode": s[0]} for s in specs]},
+                     priority, walk_pref, mobility)
+
     candidates = [[("walk", o, d)]]
     if use_ehail:
         candidates.append([("ehail", o, d)])
     if use_train:
-        origin_st = nearest_stations(olat, olon, 3)
-        dest_st = nearest_stations(dlat, dlon, 3)
+        origin_st = nearest_stations(olat, olon, TRAIN_STATIONS_EACH_END)
+        dest_st = nearest_stations(dlat, dlon, TRAIN_STATIONS_EACH_END)
+        # Reach a station on foot only within the walk cap. Grab/Bolt or a bus covers the
+        # first or last mile only at an end where no station is within walking reach.
+        o_walkable = any(st["est_km"] <= cap for st in origin_st)
+        d_walkable = any(st["est_km"] <= cap for st in dest_st)
+        bus_cache = {}
+
+        def feeder_bus(a, b, at_ts, key):
+            if key not in bus_cache:
+                found = rides_between(a, b, at_ts, 1)
+                bus_cache[key] = found[0] if found else None
+            return bus_cache[key]
+
+        def access(st, end, at_ts):
+            """(mode, spec-or-None) ways to cover one end of a train trip."""
+            pt = (st["lat"], st["lon"])
+            ways = []
+            if st["est_km"] <= cap:
+                ways.append("walk")
+            walkable = o_walkable if end == "o" else d_walkable
+            if not walkable and st["est_km"] <= EHAIL_MAX_ACCESS_KM:
+                if use_ehail:
+                    ways.append("ehail")
+                if bus_rides is not None:
+                    if end == "o":
+                        ride = feeder_bus(o, pt, depart_ts, ("o", st["stop_id"]))
+                    else:
+                        ride = feeder_bus(pt, d, at_ts, ("d", st["stop_id"], at_ts // 600))
+                    if ride is not None:
+                        ways.append(("bus", ride))
+            return ways
+
         rr_cache, best = {}, {}
         for os_ in origin_st:
             for ds in dest_st:
@@ -978,36 +1104,33 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 rr = rr_cache[key]
                 if rr is None:
                     continue
-                for pat in PATTERNS:
-                    if "ehail" in pat and not use_ehail:
-                        continue
-                    ok = True
-                    for mode, st in zip(pat, (os_, ds)):
-                        limit = WALK_MAX_ACCESS_KM if mode == "walk" else EHAIL_MAX_ACCESS_KM
-                        if st["est_km"] > limit:
-                            ok = False
-                    if not ok:
-                        continue
-                    sp, dp = (os_["lat"], os_["lon"]), (ds["lat"], ds["lon"])
-                    specs = [(pat[0], o, sp), ("train", rr, os_, ds), (pat[1], dp, d)]
-                    sc = score(est(specs), priority)
-                    if pat not in best or sc < best[pat][0]:
-                        best[pat] = (sc, specs)
-        candidates += [best[p][1] for p in PATTERNS if p in best]
-    bus_state = None
-    bus_rides = getattr(services, "bus_rides", None)
-    if use_bus and bus_rides is not None:
-        access = min(BUS_MAX_ACCESS_KM, MOBILITY_WALK_CAP if mobility else BUS_MAX_ACCESS_KM)
-        try:
-            rides = bus_rides(o, d, depart_ts, access, MAX_BUS_OPTIONS) or []
-        except Exception:
-            rides = []
-        state_of = getattr(services, "bus_area_state", None)
-        try:
-            bus_state = state_of([o, d]) if state_of else None
-        except Exception:
-            bus_state = None
-        for ride in rides:
+                sp, dp = (os_["lat"], os_["lon"]), (ds["lat"], ds["lon"])
+                at_dest_station = depart_ts + 60 * int(
+                    os_["est_km"] / CAR_KMH * 60 + EHAIL_WAIT_MIN + rr["min"])
+                for wa in access(os_, "o", depart_ts):
+                    for wb in access(ds, "d", at_dest_station):
+                        if isinstance(wa, tuple):
+                            ra = wa[1]
+                            head = [("walk", o, tuple(ra["from"])), ("bus", ra),
+                                    ("walk", tuple(ra["to"]), sp)]
+                        else:
+                            head = [(wa, o, sp)]
+                        if isinstance(wb, tuple):
+                            rb = wb[1]
+                            tail = [("walk", dp, tuple(rb["from"])), ("bus", rb),
+                                    ("walk", tuple(rb["to"]), d)]
+                        else:
+                            tail = [(wb, dp, d)]
+                        specs = head + [("train", rr, os_, ds)] + tail
+                        pat = (wa if isinstance(wa, str) else "bus",
+                               wb if isinstance(wb, str) else "bus")
+                        sc = rank(specs)
+                        if pat not in best or sc < best[pat][0]:
+                            best[pat] = (sc, specs)
+        train_specs = sorted(best.values(), key=lambda x: x[0])[:MAX_TRAIN_OPTIONS]
+        candidates += [specs for _, specs in train_specs]
+    if bus_rides is not None:
+        for ride in rides_between(o, d, depart_ts, MAX_BUS_OPTIONS):
             candidates.append([("walk", o, tuple(ride["from"])), ("bus", ride),
                                ("walk", tuple(ride["to"]), d)])
 
@@ -1035,12 +1158,14 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 legs.append(_train_leg(s[1], s[2], s[3]))
                 continue
             if s[0] == "bus":
-                # wait from when the routed walk reaches the stop to the timetabled bus
+                # wait from when the legs before reach the stop to the first timetabled
+                # bus still to come (a later one when the walk runs longer than estimated)
                 at_stop = depart_ts + 60 * sum(l["min"] for l in legs)
-                wait = (s[1]["board_ts"] - at_stop) / 60
-                if wait < 0:
-                    return None  # the walk is longer than estimated: this bus is missed
-                legs.append(_bus_leg(s[1], wait))
+                times = s[1].get("board_options") or [s[1]["board_ts"]]
+                board = next((t for t in times if t >= at_stop), None)
+                if board is None or (board - at_stop) / 60 > BUS_MAX_WAIT_MIN:
+                    return None  # every listed bus is missed or too far off
+                legs.append(_bus_leg(s[1], (board - at_stop) / 60, board))
                 continue
             mode, a, b = s
             tiny = mode == "walk" and haversine_km(a, b) < TINY_WALK_KM
@@ -1071,7 +1196,8 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     limit = WALK_LIMITS[walk_pref]
     if mobility:
         limit = min(limit, MOBILITY_WALK_CAP)
-    kept = [op for op in options if op["walk_km"] <= limit]
+    kept = [op for op in options
+            if op["walk_km"] <= limit and _access_ok(op, cap * ACCESS_ROUTED_SLACK)]
     over = bool(options) and not kept
     if over:
         kept = options
@@ -1103,10 +1229,12 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     # 5-7. rank, badges, why
     # an option that is slower, dearer and walks more than another is never shown
     options = drop_dominated(options)
+    options = _drop_pointless_hybrids(options)
     for op in options:
         op.pop("_specs", None)
         op.pop("_skipped", None)
-    options.sort(key=lambda op: score(op, priority))
+    options.sort(key=lambda op: score(op, priority, walk_pref, mobility))
+    options = _one_per_name(options)
     if options:
         _badges(options)
         options[0]["why"] = _why(options)
