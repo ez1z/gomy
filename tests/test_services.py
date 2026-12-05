@@ -372,10 +372,17 @@ def _breaker_env(monkeypatch, behaviour):
 
 def test_timeouts_per_service(monkeypatch):
     _, calls = _breaker_env(monkeypatch, lambda u, t: b'{"code":"NoRoute","current":{}}')
-    services.route("foot", A, B)
+    services.route("foot", A, B)  # OSRM, then the Valhalla fallback
     services.rain_now(3.1, 101.6)
-    assert [t for _, t in calls] == [5, 4]
+    assert [t for _, t in calls] == [5, 5, 4]
     assert services.SEARCH_TIMEOUT_S == 12
+
+
+def _hosts(calls):
+    return [services.urllib.parse.urlsplit(u).hostname for u, _ in calls]
+
+
+OSRM, VALHALLA = "routing.openstreetmap.de", "valhalla1.openstreetmap.de"
 
 
 def test_breaker_skips_host_after_timeout_and_recovers(monkeypatch):
@@ -388,18 +395,18 @@ def test_breaker_skips_host_after_timeout_and_recovers(monkeypatch):
 
     now, calls = _breaker_env(monkeypatch, behaviour)
     assert services.route("foot", A, B) is None
-    assert len(calls) == 1
-    # within 60 s: skipped without any request
+    assert _hosts(calls) == [OSRM, VALHALLA]
+    # within 60 s: both routers are skipped without any request
     now[0] += 59
     assert services.route("foot", (3.2, 101.7), B) is None
-    assert len(calls) == 1
+    assert len(calls) == 2
     # other hosts are unaffected
-    assert services.rain_now(3.1, 101.6) is None and len(calls) == 2
+    assert services.rain_now(3.1, 101.6) is None and len(calls) == 3
     # after 60 s the host is tried again
     now[0] += 2
     state["fail"] = False
     assert services.route("foot", (3.2, 101.7), B)["routed"] is True
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 def test_breaker_trips_on_connection_error(monkeypatch):
@@ -409,7 +416,7 @@ def test_breaker_trips_on_connection_error(monkeypatch):
     _, calls = _breaker_env(monkeypatch, behaviour)
     services.route("foot", A, B)
     services.route("car", A, B)
-    assert len(calls) == 1
+    assert _hosts(calls) == [OSRM, VALHALLA]
 
 
 def test_breaker_does_not_trip_on_4xx(monkeypatch):
@@ -419,7 +426,67 @@ def test_breaker_does_not_trip_on_4xx(monkeypatch):
     _, calls = _breaker_env(monkeypatch, behaviour)
     assert services.route("foot", A, B) is None
     assert services.route("foot", (3.2, 101.7), B) is None
-    assert len(calls) == 2
+    assert _hosts(calls) == [OSRM, VALHALLA, OSRM, VALHALLA]
+
+
+# ---- Valhalla fallback router ----
+
+def _encode6(points):
+    out, plat, plon = [], 0, 0
+    for lat, lon in points:
+        for v, prev in ((round(lat * 1e6), plat), (round(lon * 1e6), plon)):
+            d = v - prev
+            d = ~(d << 1) if d < 0 else d << 1
+            while d >= 0x20:
+                out.append(chr((0x20 | (d & 0x1F)) + 63))
+                d >>= 5
+            out.append(chr(d + 63))
+        plat, plon = round(lat * 1e6), round(lon * 1e6)
+    return "".join(out)
+
+
+def valhalla_reply(points, km=1.9, sec=1400):
+    return {"trip": {"status": 0, "summary": {"length": km, "time": sec},
+                     "legs": [{"shape": _encode6(points)}]}}
+
+
+def test_polyline6_round_trip():
+    pts = [[3.134206, 101.686867], [3.140001, 101.7], [3.1466, 101.7108]]
+    assert services._decode_polyline6(_encode6(pts)) == pts
+
+
+def test_route_falls_back_to_valhalla(monkeypatch):
+    pts = [[3.1342, 101.6869], [3.14, 101.7], [3.1466, 101.7108]]
+    urls = []
+
+    def fake(u, timeout=12):
+        urls.append(u)
+        if "routing.openstreetmap.de" in u:
+            raise TimeoutError("slow")
+        return valhalla_reply(pts, km=1.9, sec=1440)
+
+    monkeypatch.setattr(services, "http_get_json", fake)
+    r = services.route("foot", A, B)
+    assert r == {"km": 1.9, "min": 24.0, "path": pts, "routed": True}
+    assert "valhalla1.openstreetmap.de/route?json=" in urls[1]
+    assert "pedestrian" in services.urllib.parse.unquote(urls[1])
+    # cached: no more calls
+    services.route("foot", A, B)
+    assert len(urls) == 2
+
+
+def test_route_valhalla_car_costing_and_failure(monkeypatch):
+    urls = []
+
+    def fake(u, timeout=12):
+        urls.append(u)
+        if "routing.openstreetmap.de" in u:
+            return {"code": "NoRoute"}
+        return {"trip": {"status": 442}}
+
+    monkeypatch.setattr(services, "http_get_json", fake)
+    assert services.route("car", A, B) is None
+    assert '"costing":"auto"' in services.urllib.parse.unquote(urls[1])
 
 
 # ---- hourly forecast and air quality ----

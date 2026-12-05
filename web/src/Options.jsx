@@ -216,7 +216,10 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
             {options.length === 0 && fallback && <Notice kind="warning">{fallback}</Notice>}
           </div>
 
-          {options.length > 0 && (
+          {options.length > 0 && (() => {
+            // when every option is over the walking limit the notice above already says so
+            const overTag = !options.every((o) => o.over_limit);
+            return (
             <div role="radiogroup" aria-label="Route options" className="option-cards">
               {options.map((o, i) => {
                 const sel = i === selected;
@@ -277,7 +280,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                       </span>
                       {times && <span className="option-times">{times}</span>}
                       <Strip option={o} />
-                      {(o.badges?.length > 0 || weatherBadges.length > 0 || wet > 0 || o.over_limit || o.reports?.length > 0) && (
+                      {(o.badges?.length > 0 || weatherBadges.length > 0 || wet > 0 || (overTag && o.over_limit) || o.reports?.length > 0) && (
                         <span className="option-badges">
                           {(o.badges ?? []).map((b) => (
                             <span key={b} className="badge">{b}</span>
@@ -286,7 +289,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                             <span key={`weather-${b.label}`} className={`badge ${b.level === "warning" ? "badge-warn" : "badge-weather"}`}>{b.label}</span>
                           ))}
                           {wet > 0 && <span className="badge badge-weather">{wet} min walk in rain</span>}
-                          {o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
+                          {overTag && o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
                           {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}
                         </span>
                       )}
@@ -297,7 +300,8 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                 );
               })}
             </div>
-          )}
+            );
+          })()}
 
           {chosen && (
             <>

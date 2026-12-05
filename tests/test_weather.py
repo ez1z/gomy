@@ -450,14 +450,15 @@ def test_raining_flag_is_start_at_departure():
 def test_early_notice_uses_depart():
     now_msg = engine.NOTICE_EARLY
     then_msg = "Rapid KL trains run about 6am to midnight, so they may be closed then."
+    closed = engine.NOTICE_TRAINS_CLOSED
     res, _ = run(prefs(depart=datetime(2026, 12, 6, 3, 0)))
-    assert then_msg in res["notices"] and now_msg not in res["notices"]
+    assert closed in res["notices"] and now_msg not in res["notices"]
     res, _ = run(prefs(depart=datetime(2026, 12, 6, 6, 0)))
-    assert then_msg not in res["notices"]
+    assert closed not in res["notices"] and then_msg not in res["notices"]
     res, _ = run(prefs(now=datetime(2026, 12, 5, 3, 0)))
-    assert now_msg in res["notices"] and then_msg not in res["notices"]
+    assert closed in res["notices"]
     res, _ = run(prefs(now=datetime(2026, 12, 5, 3, 0), depart=datetime(2026, 12, 5, 9, 0)))
-    assert now_msg not in res["notices"] and then_msg not in res["notices"]
+    assert closed not in res["notices"] and now_msg not in res["notices"]
 
 
 # ---- end to end with the Open-Meteo fixtures ----
