@@ -15,6 +15,8 @@ import RainCard from "./RainCard.jsx";
 import TripTips from "./TripTips.jsx";
 import { fetchHourly, chipRain, wetWalkMinutes } from "./weather.js";
 import { firstFocusable } from "./focus.js";
+import { PEEK_PX, sheetHeights, snapSheet, tapSheet } from "./sheet.js";
+import { price } from "./format.js";
 
 // The element that had focus before a dialog or report opened, or null.
 function currentFocus() {
@@ -62,6 +64,13 @@ export default function App() {
   const [tripError, setTripError] = useState("");
 
   const [view, setView] = useState("plan"); // plan | report | details
+  // Phone bottom sheet: peek (map nearly full screen), mid, or full.
+  const [sheet, setSheet] = useState("mid");
+  const [dragH, setDragH] = useState(null);
+  const panelRef = useRef(null);
+  const sheetDrag = useRef(null);
+  const sheetMid = useRef(0);
+  const sheetDragged = useRef(false);
   const [reportPin, setReportPin] = useState(null);
   const [detail, setDetail] = useState(null);
   const [reportsVersion, setReportsVersion] = useState(0);
@@ -312,9 +321,64 @@ export default function App() {
 
   const bump = () => setReportsVersion((v) => v + 1);
 
+  // A new stage, view or set of results starts with the sheet at its middle height.
+  useEffect(() => {
+    setSheet("mid");
+    setDragH(null);
+  }, [stage, view, plan.result]);
+
+  const isPhone = () => !window.matchMedia?.("(min-width: 800px)").matches;
+  const heightsNow = () => sheetHeights(window.innerHeight, sheetMid.current);
+
+  function onSheetDown(e) {
+    if (!isPhone() || !panelRef.current) return;
+    const h = panelRef.current.getBoundingClientRect().height;
+    if (sheet === "mid") sheetMid.current = h;
+    sheetDrag.current = { y: e.clientY, h, lastY: e.clientY, lastT: e.timeStamp, v: 0, moved: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  }
+
+  function onSheetMove(e) {
+    const d = sheetDrag.current;
+    if (!d) return;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.abs(dy) < 6) return;
+    d.moved = true;
+    const dt = e.timeStamp - d.lastT;
+    if (dt > 0) d.v = (e.clientY - d.lastY) / dt;
+    d.lastY = e.clientY;
+    d.lastT = e.timeStamp;
+    const hs = heightsNow();
+    setDragH(Math.min(hs.full, Math.max(hs.peek, d.h - dy)));
+  }
+
+  function onSheetUp(e) {
+    const d = sheetDrag.current;
+    sheetDrag.current = null;
+    if (!d || !d.moved) return;
+    sheetDragged.current = true; // the click that follows a drag is not a tap
+    const hs = heightsNow();
+    const h = Math.min(hs.full, Math.max(hs.peek, d.h - (e.clientY - d.y)));
+    setDragH(null);
+    setSheet(snapSheet(h, hs, d.v, sheet));
+  }
+
+  function onSheetClick() {
+    if (sheetDragged.current) {
+      sheetDragged.current = false;
+      return;
+    }
+    if (sheet === "mid" && panelRef.current) sheetMid.current = panelRef.current.getBoundingClientRect().height;
+    setSheet(tapSheet(sheet));
+  }
+
+  const peekOption = stage === "results" ? plan.result?.options?.[selected] : null;
+  const sheetPx = dragH ?? (sheet === "peek" ? PEEK_PX : sheet === "full" ? heightsNow().full : null);
+  const peeking = sheet === "peek" && dragH === null;
+
   return (
     <>
-      <div className={`app${stage === "results" && view === "plan" ? " is-results" : ""}`} inert={editing} aria-hidden={editing || undefined}>
+      <div className={`app${stage === "results" && view === "plan" ? " is-results" : ""}${sheetPx !== null ? " has-sheet-h" : ""}${dragH !== null ? " is-dragging" : ""}${peeking ? " sheet-peek" : ""}`} inert={editing} aria-hidden={editing || undefined}>
         <div className={`map-area${stage === "journey" ? " map-area-journey" : ""}`}>
           <MapView
             from={from}
@@ -386,9 +450,36 @@ export default function App() {
           <p className={`map-attribution${stage === "journey" ? " map-attribution-live" : ""}`}>© OpenStreetMap contributors</p>
         </div>
 
-        <section className="panel" aria-label="Plan your trip" hidden={stage === "journey"}>
-          <div className="panel-handle" aria-hidden="true" />
-          <div className="panel-scroll" ref={scrollRef}>
+        <section
+          className="panel"
+          aria-label="Plan your trip"
+          hidden={stage === "journey"}
+          ref={panelRef}
+          style={sheetPx !== null ? { "--sheet-h": `${Math.round(sheetPx)}px` } : undefined}
+        >
+          <button
+            type="button"
+            className="panel-handle"
+            aria-label={sheet === "peek" ? (stage === "results" ? "Show route options" : "Show the planner") : "Show more of the map"}
+            onPointerDown={onSheetDown}
+            onPointerMove={onSheetMove}
+            onPointerUp={onSheetUp}
+            onPointerCancel={onSheetUp}
+            onClick={onSheetClick}
+          >
+            <span className="panel-handle-bar" aria-hidden="true" />
+          </button>
+          {peeking && (
+            <button type="button" className="sheet-peek-bar" onClick={() => setSheet("mid")}>
+              <span className="sheet-peek-text">
+                {peekOption
+                  ? `${peekOption.name} · ${peekOption.minutes} min · ${peekOption.cost?.[1] > 0 ? price(peekOption.cost) : "free"}`
+                  : "Plan your trip"}
+              </span>
+              <span className="sheet-peek-more">{stage === "results" ? "Show options" : "Open"}</span>
+            </button>
+          )}
+          <div className="panel-scroll" ref={scrollRef} hidden={peeking}>
             {view === "report" && (
               <Report
                 pin={reportPin}

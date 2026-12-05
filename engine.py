@@ -47,6 +47,11 @@ RELAX_ACCESS_KM = 2.0
 RELAX_MOBILITY_ACCESS_KM = 0.6
 RELAX_BUS_ACCESS_KM = 1.5
 OFF_MODE_PENALTY_MIN = 10
+# Each way an option breaks the settings (a long walk to a station, a mode turned off)
+# counts this many minutes against it, so the option that breaks the least comes first.
+BREAK_PENALTY_MIN = 15
+# A station this far away on foot is still walkable, but a feeder bus to it is offered too.
+FEEDER_BUS_OVER_KM = 0.7
 RELAX_WHEN_NOTHING_FITS = True  # score cost of using a mode the user turned off
 TRAIN_STATIONS_EACH_END = 4
 MAX_TRAIN_OPTIONS = 5
@@ -502,6 +507,7 @@ def score(option, priority, walk="some", mobility=False):
             + walk_weight(walk, mobility) * walk_min
             + TRANSFER_PENALTY_MIN * changes(option)
             + OFF_MODE_PENALTY_MIN * len(option.get("off_modes", ()))
+            + BREAK_PENALTY_MIN * len(option.get("breaks", ()))
             + option.get("weather_penalty", 0))
 
 
@@ -1126,16 +1132,17 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 if st["est_km"] <= cap:
                     ways.append("walk")
                 walkable = o_walkable if end == "o" else d_walkable
-                if not walkable and st["est_km"] <= EHAIL_MAX_ACCESS_KM:
-                    if with_ehail:
-                        ways.append("ehail")
-                    if with_bus:
-                        if end == "o":
-                            ride = feeder_bus(o, pt, depart_ts, ("o", st["stop_id"]))
-                        else:
-                            ride = feeder_bus(pt, d, at_ts, ("d", st["stop_id"], at_ts // 600))
-                        if ride is not None:
-                            ways.append(("bus", ride))
+                if not walkable and st["est_km"] <= EHAIL_MAX_ACCESS_KM and with_ehail:
+                    ways.append("ehail")
+                # a feeder bus where no station is walkable, or where the walk is long
+                if with_bus and st["est_km"] <= EHAIL_MAX_ACCESS_KM and (
+                        not walkable or st["est_km"] > FEEDER_BUS_OVER_KM):
+                    if end == "o":
+                        ride = feeder_bus(o, pt, depart_ts, ("o", st["stop_id"]))
+                    else:
+                        ride = feeder_bus(pt, d, at_ts, ("d", st["stop_id"], at_ts // 600))
+                    if ride is not None:
+                        ways.append(("bus", ride))
                 return ways
 
             rr_cache, best = {}, {}
