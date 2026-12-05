@@ -465,3 +465,27 @@ def test_route_patterns(feed, monkeypatch):
     out = bus.route_patterns("T100", (3.134, 101.686), day=datetime(2026, 12, 7, tzinfo=KL))
     fwd = next(p for p in out if p["stops"][0].startswith("Stop 0"))
     assert fwd["trips_today"] == 2 and fwd["first"] == "07:00" and fwd["last"] == "07:20"
+
+
+def test_stop_next_door_beats_a_walk_to_save_a_minute():
+    # Same route: one pattern calls at A (the origin) then B (0.4 km on), the other starts
+    # at B and reaches C two minutes sooner. A 6-minute walk to save 2 is not worth it.
+    stops = {"A": (3.134, 101.686), "B": (3.134, 101.6896), "C": (3.134, 101.704)}
+    files = {
+        "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\n"
+        + "".join(f"{k},Stop {k},{la},{lo}\n" for k, (la, lo) in stops.items()),
+        "routes.txt": "route_id,route_short_name,route_long_name,route_color\nR1,T1,Loop,\n",
+        "trips.txt": "route_id,service_id,trip_id\nR1,WK,a\nR1,WK,b\n",
+        "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+        "start_date,end_date\nWK,1,1,1,1,1,1,1,20260101,20271231\n",
+        "stop_times.txt": "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n"
+        "a,07:10:00,07:10:00,A,1\na,07:12:00,07:12:00,B,2\na,07:16:00,07:16:00,C,3\n"
+        "b,07:10:00,07:10:00,B,1\nb,07:14:00,07:14:00,C,2\n",
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, text in files.items():
+            zf.writestr(name, text)
+    feed = bus.load_feed(buf.getvalue(), "x", "X")
+    [ride] = bus.rides(stops["A"], stops["C"], ts(7, 7, 0), feeds=[feed])
+    assert ride["from_stop"] == "Stop A" and "_weighted" not in ride
