@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import engine
 from engine import (
@@ -16,12 +16,27 @@ PAVILION = (3.1491540, 101.7129531)
 DAY = datetime(2026, 12, 5, 14, 0)
 BASE = {"priority": "mix", "walk": "some", "keep_dry": True, "mobility": False,
         "train": True, "ehail": True, "simulate_rain": False, "now": DAY}
+T0 = int(datetime(2026, 12, 5, 0, 0, tzinfo=engine.KL_TZ).timestamp())  # 5 Dec 00:00 KL
+HOURS = 96
+DRY_HOUR = {"precip": 0.0, "prob": 0, "code": 1, "feels": 30.0, "uv": 2.0, "gust": 15.0}
+RAIN_HOUR = {"precip": 1.0, "prob": 90, "code": 61}
+
+
+def kl_ts(hour, minute=0):
+    """Unix time of 5 Dec 2026 hour:minute KL (hour may run past 23)."""
+    return T0 + hour * 3600 + minute * 60
 
 
 class FakeServices:
-    def __init__(self, route_ok=True, rain=False, cover=0.0):
+    """wx: {hour since 5 Dec 00:00 KL: forecast overrides} or callable(lat, lon, hour).
+    air: {hour: us_aqi} (default 40). forecast_ok / air_ok False makes that source fail."""
+
+    def __init__(self, route_ok=True, rain=False, cover=0.0, wx=None, air=None,
+                 forecast_ok=True, air_ok=True):
         self.route_ok, self.rain, self.cover = route_ok, rain, cover
-        self.route_calls = []
+        self.wx, self.air = wx or {}, air or {}
+        self.forecast_ok, self.air_ok = forecast_ok, air_ok
+        self.route_calls, self.forecast_calls, self.air_calls = [], [], []
 
     def route(self, profile, a, b):
         self.route_calls.append((profile, a, b))
@@ -34,6 +49,25 @@ class FakeServices:
 
     def rain_now(self, lat, lon):
         return self.rain
+
+    def forecast(self, lat, lon):
+        self.forecast_calls.append((lat, lon))
+        if not self.forecast_ok:
+            return None
+        rows = []
+        for h in range(HOURS):
+            row = {"t": kl_ts(h), **DRY_HOUR, "is_day": int(7 <= h % 24 < 19)}
+            if self.rain:
+                row.update(RAIN_HOUR)
+            row.update((self.wx(lat, lon, h) if callable(self.wx) else self.wx.get(h)) or {})
+            rows.append(row)
+        return rows
+
+    def air_quality(self, lat, lon):
+        self.air_calls.append((lat, lon))
+        if not self.air_ok:
+            return None
+        return [{"t": kl_ts(h), "aqi": self.air.get(h, 40), "pm25": 8.0} for h in range(HOURS)]
 
     def measure_cover(self, path):
         km = engine.path_length_km(path) * self.cover
@@ -64,15 +98,16 @@ def test_ehail_rm_formula():
 def test_score_priority_ordering():
     cheap_slow = opt(30, [2, 2])
     fast_dear = opt(15, [20, 20])
-    assert score(cheap_slow, "budget", False) < score(fast_dear, "budget", False)
-    assert score(fast_dear, "fastest", False) < score(cheap_slow, "fastest", False)
-    assert score(cheap_slow, "mix", False) == 30 + 2.0 * 2
+    assert score(cheap_slow, "budget") < score(fast_dear, "budget")
+    assert score(fast_dear, "fastest") < score(cheap_slow, "fastest")
+    assert score(cheap_slow, "mix") == 30 + 2.0 * 2
 
 
-def test_rain_penalty_only_when_wet():
+def test_score_adds_weather_penalty():
     o = opt(10, [0, 0], walk_km=1.0, open_km=0.8)
-    assert score(o, "mix", False) == 10
-    assert score(o, "mix", True) == 10 + 15 * 0.8
+    assert score(o, "mix") == 10
+    o["weather_penalty"] = 12.5
+    assert score(o, "mix") == 22.5
 
 
 def test_badges_and_ties():
@@ -114,15 +149,20 @@ def test_names():
 # ---- full pipeline with fake services ----
 def test_shape_and_train_option():
     res, _ = run()
-    assert set(res) == {"options", "notices", "weather", "walk_limit_km"}
+    assert set(res) == {"options", "notices", "weather", "walk_limit_km", "depart",
+                        "depart_is_now"}
     assert res["walk_limit_km"] == 1.2
-    assert res["weather"] == {"raining": False, "simulated": False, "known": True}
+    assert res["depart"] == "2026-12-05T14:00:00+08:00" and res["depart_is_now"] is True
+    assert res["weather"] == {"raining": False, "simulated": False, "known": True,
+                              "level": "ok", "summary": "Dry for your trip", "hazards": []}
     keys = {"name", "minutes", "cost", "walk_km", "covered_km", "open_km", "over_limit",
-            "badges", "why", "legs"}
+            "badges", "why", "legs", "arrive", "hazards", "weather_penalty"}
     for o in res["options"]:
         assert set(o) == keys
+        assert o["hazards"] == [] and o["weather_penalty"] == 0.0
         for leg in o["legs"]:
             assert "from" in leg and "to" in leg
+            assert leg["hazards"] == [] and leg["start"] < leg["end"]
     train = [o for o in res["options"] if any(l["mode"] == "train" for l in o["legs"])]
     assert train
     leg = next(l for l in train[0]["legs"] if l["mode"] == "train")
@@ -211,19 +251,20 @@ def test_routed_has_no_unrouted_notice():
 
 
 def test_weather_simulated_and_unknown():
-    res, _ = run(prefs(simulate_rain=True), FakeServices(rain=False))
-    assert res["weather"] == {"raining": True, "simulated": True, "known": True}
+    res, svc = run(prefs(simulate_rain=True), FakeServices(rain=False))
+    w = res["weather"]
+    assert (w["raining"], w["simulated"], w["known"], w["level"]) == (True, True, True, "watch")
+    assert w["summary"] == "Rain likely from about 2pm"
+    assert svc.forecast_calls == [] and svc.air_calls == []
 
-    class Unknown(FakeServices):
-        def rain_now(self, lat, lon):
-            return None
-    res, _ = run(svc=Unknown())
-    assert res["weather"] == {"raining": False, "simulated": False, "known": False}
+    res, _ = run(svc=FakeServices(forecast_ok=False))
+    assert res["weather"] == {"raining": False, "simulated": False, "known": False,
+                              "level": "ok", "summary": None, "hazards": []}
 
 
 def test_sorted_by_score_and_badges_present():
     res, _ = run()
-    scores = [score(o, "mix", False) for o in res["options"]]
+    scores = [score(o, "mix") for o in res["options"]]
     assert scores == sorted(scores)
     assert any("Fastest" in o["badges"] for o in res["options"])
 

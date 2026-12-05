@@ -201,6 +201,11 @@ img, svg { display: block; }
   font-weight: 700;
   line-height: 1.2;
 }
+.badge-weather {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
 .badge-warn {
   background: var(--warn-bg);
   color: var(--warn-text);

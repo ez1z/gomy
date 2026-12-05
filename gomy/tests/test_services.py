@@ -420,3 +420,115 @@ def test_breaker_does_not_trip_on_4xx(monkeypatch):
     assert services.route("foot", A, B) is None
     assert services.route("foot", (3.2, 101.7), B) is None
     assert len(calls) == 2
+
+
+# ---- hourly forecast and air quality ----
+
+T0 = 1796400000  # 2026-12-05 00:00 KL, first hour in the fixtures
+
+
+def test_forecast_parses_fixture_and_url(monkeypatch):
+    urls = []
+    monkeypatch.setattr(services, "http_get_json",
+                        lambda u, timeout=12: urls.append((u, timeout)) or load("forecast.json"))
+    rows = services.forecast(3.1341, 101.6865)
+    assert len(rows) == 96 and [r["t"] for r in rows] == sorted(r["t"] for r in rows)
+    assert rows[0]["t"] == T0
+    assert set(rows[0]) == {"t", "precip", "prob", "code", "feels", "uv", "gust", "is_day"}
+    assert rows[17] == {"t": T0 + 17 * 3600, "precip": 9.1, "prob": 90, "code": 65,
+                        "feels": 30.0, "uv": 3.0, "gust": 18.4, "is_day": 1}
+    assert rows[18]["code"] == 95 and rows[18]["gust"] == 55.8
+    assert rows[95]["precip"] is None and rows[95]["code"] is None and rows[95]["is_day"] == 0
+    url, timeout = urls[0]
+    assert timeout == services.WEATHER_TIMEOUT_S
+    assert url.startswith("https://api.open-meteo.com/v1/forecast?latitude=3.15&longitude=101.7&")
+    assert ("hourly=precipitation,precipitation_probability,weather_code,apparent_temperature,"
+            "uv_index,wind_gusts_10m,is_day") in url
+    assert "timeformat=unixtime" in url and "forecast_days=4" in url
+    assert "timezone=Asia%2FKuala_Lumpur" in url
+
+
+def test_air_quality_parses_fixture_and_url(monkeypatch):
+    urls = []
+    monkeypatch.setattr(services, "http_get_json",
+                        lambda u, timeout=12: urls.append(u) or load("air.json"))
+    rows = services.air_quality(3.1341, 101.6865)
+    assert len(rows) == 96
+    assert rows[17] == {"t": T0 + 17 * 3600, "aqi": 165, "pm25": 82.4}
+    assert rows[3] == {"t": T0 + 3 * 3600, "aqi": None, "pm25": None}
+    assert urls[0].startswith(
+        "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=3.15&longitude=101.7&")
+    assert "hourly=us_aqi,pm2_5" in urls[0] and "timeformat=unixtime" in urls[0]
+    assert "air-quality-api.open-meteo.com" in services.HOST_INTERVALS
+
+
+def test_forecast_cell_grid():
+    assert services.forecast_cell(3.1341, 101.6865) == (3.15, 101.7)
+    assert services.forecast_cell(3.124, 101.674) == (3.1, 101.65)
+
+
+def test_forecast_cached_per_cell_with_ttl(monkeypatch):
+    now = [1000.0]
+    calls = []
+    monkeypatch.setattr(services, "_clock", lambda: now[0])
+    monkeypatch.setattr(services, "http_get_json",
+                        lambda u, timeout=12: calls.append(u) or load("forecast.json"))
+    services.forecast(3.141, 101.691)
+    services.forecast(3.159, 101.709)  # same 0.05 degree cell
+    assert len(calls) == 1
+    services.air_quality(3.141, 101.691)  # separate cache and host
+    assert len(calls) == 2
+    now[0] += services.FORECAST_TTL_S - 1
+    services.forecast(3.141, 101.691)
+    assert len(calls) == 2
+    now[0] += 2
+    services.forecast(3.141, 101.691)
+    assert len(calls) == 3
+
+
+def test_forecast_tolerates_nulls_and_ragged_columns(monkeypatch):
+    data = {"hourly": {"time": [T0 + 3600, T0, "bad", None],
+                       "precipitation": [None, "x", 1.0],
+                       "weather_code": [61.0],
+                       "is_day": [True, 1]}}
+    monkeypatch.setattr(services, "http_get_json", lambda u, timeout=12: data)
+    rows = services.forecast(3.14, 101.69)
+    assert [r["t"] for r in rows] == [T0, T0 + 3600]
+    assert rows[0] == {"t": T0, "precip": None, "prob": None, "code": None, "feels": None,
+                       "uv": None, "gust": None, "is_day": 1}
+    assert rows[1]["code"] == 61 and rows[1]["precip"] is None and rows[1]["is_day"] is None
+
+
+@pytest.mark.parametrize("payload", [
+    {}, [], None, {"hourly": None}, {"hourly": {}}, {"hourly": {"time": "x"}},
+    {"hourly": {"time": []}}, {"hourly": {"time": ["a", "b"]}}, {"error": True, "reason": "bad"},
+])
+def test_forecast_malformed_is_none_and_not_cached(monkeypatch, payload):
+    calls = []
+    monkeypatch.setattr(services, "http_get_json", lambda u, timeout=12: calls.append(u) or payload)
+    assert services.forecast(3.14, 101.69) is None
+    assert services.air_quality(3.14, 101.69) is None
+    assert services.forecast(3.14, 101.69) is None
+    assert len(calls) == 3
+
+
+def test_forecast_and_air_failure_none(monkeypatch):
+    def boom(u, timeout=12):
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(services, "http_get_json", boom)
+    assert services.forecast(3.14, 101.69) is None
+    assert services.air_quality(3.14, 101.69) is None
+
+
+def test_forecast_breaker_per_host(monkeypatch):
+    def behaviour(url, timeout):
+        if "air-quality" in url:
+            raise TimeoutError("timed out")
+        return json.dumps(load("forecast.json")).encode()
+
+    _, calls = _breaker_env(monkeypatch, behaviour)
+    assert services.air_quality(3.14, 101.69) is None
+    assert services.air_quality(3.34, 101.39) is None  # breaker open: no request
+    assert services.forecast(3.14, 101.69) is not None
+    assert len(calls) == 2

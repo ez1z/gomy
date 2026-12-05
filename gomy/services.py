@@ -21,6 +21,7 @@ HOST_INTERVALS = {
     "routing.openstreetmap.de": 1.0,
     "nominatim.openstreetmap.org": 1.1,
     "api.open-meteo.com": 0.0,
+    "air-quality-api.open-meteo.com": 0.0,
 }
 
 ROUTE_TIMEOUT_S = 5
@@ -34,6 +35,9 @@ COVER_RADIUS_M = 20
 COVER_CELL = 0.0005
 COVERED_PATH = Path(__file__).parent / "covered.json"
 WEATHER_TTL_S = 600
+FORECAST_TTL_S = 900       # hourly forecast and air quality, per 0.05 degree cell
+FORECAST_CELL_DEG = 0.05
+FORECAST_DAYS = 4
 RAIN_CODES = set(range(51, 68)) | {80, 81, 82} | set(range(95, 100))
 
 _clock = time.monotonic
@@ -81,10 +85,12 @@ class LRUCache:
 _route_cache = LRUCache(2000)
 _weather_cache = LRUCache(500)
 _search_cache = LRUCache(500)
+_forecast_cache = LRUCache(500)
+_air_cache = LRUCache(500)
 
 
 def clear_caches():
-    for c in (_route_cache, _weather_cache, _search_cache):
+    for c in (_route_cache, _weather_cache, _search_cache, _forecast_cache, _air_cache):
         c.clear()
     with _locks_guard:
         _tripped.clear()
@@ -207,6 +213,93 @@ def rain_now(lat, lon):
         return None
     _weather_cache.set(key, (_clock(), raining))
     return raining
+
+
+def forecast_cell(lat, lon):
+    """(lat, lon) snapped to the 0.05 degree forecast grid."""
+    g = FORECAST_CELL_DEG
+    return (round(round(lat / g) * g, 4), round(round(lon / g) * g, 4))
+
+
+def _num(v):
+    """A finite float, or None for null, booleans, strings and NaN."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    v = float(v)
+    return v if math.isfinite(v) else None
+
+
+_INT_FIELDS = {"code", "prob", "is_day", "aqi"}
+
+
+def _hourly_rows(data, fields):
+    """Open-Meteo {"hourly": {"time": [...], var: [...]}} -> rows sorted by time.
+
+    `fields` maps our key -> Open-Meteo variable. Returns None when the payload
+    is malformed or has no usable hours. Any single value may be null."""
+    hourly = data.get("hourly") if isinstance(data, dict) else None
+    times = hourly.get("time") if isinstance(hourly, dict) else None
+    if not isinstance(times, list):
+        return None
+    cols = {}
+    for key, var in fields.items():
+        col = hourly.get(var)
+        cols[key] = col if isinstance(col, list) else []
+    rows = {}
+    for i, t in enumerate(times):
+        if isinstance(t, bool) or not isinstance(t, (int, float)):
+            continue
+        row = {"t": int(t)}
+        for key, col in cols.items():
+            v = _num(col[i]) if i < len(col) else None
+            row[key] = int(round(v)) if v is not None and key in _INT_FIELDS else v
+        rows[row["t"]] = row
+    return [rows[t] for t in sorted(rows)] or None
+
+
+def _cached_hourly(cache, url_fmt, fields, lat, lon):
+    key = forecast_cell(lat, lon)
+    hit = cache.get(key)
+    if hit is not None and _clock() - hit[0] < FORECAST_TTL_S:
+        return hit[1]
+    try:
+        rows = _hourly_rows(
+            http_get_json(url_fmt.format(lat=key[0], lon=key[1]), timeout=WEATHER_TIMEOUT_S),
+            fields)
+    except Exception:
+        return None
+    if rows is None:
+        return None
+    cache.set(key, (_clock(), rows))
+    return rows
+
+
+FORECAST_URL = (
+    "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
+    "&hourly=precipitation,precipitation_probability,weather_code,apparent_temperature,"
+    "uv_index,wind_gusts_10m,is_day&timeformat=unixtime&forecast_days=" + str(FORECAST_DAYS)
+    + "&timezone=Asia%2FKuala_Lumpur"
+)
+AIR_URL = (
+    "https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lon}"
+    "&hourly=us_aqi,pm2_5&timeformat=unixtime&forecast_days=" + str(FORECAST_DAYS)
+)
+_FORECAST_FIELDS = {"precip": "precipitation", "prob": "precipitation_probability",
+                    "code": "weather_code", "feels": "apparent_temperature",
+                    "uv": "uv_index", "gust": "wind_gusts_10m", "is_day": "is_day"}
+_AIR_FIELDS = {"aqi": "us_aqi", "pm25": "pm2_5"}
+
+
+def forecast(lat, lon):
+    """Hourly forecast for the 0.05 degree cell around (lat, lon), sorted by time:
+    [{"t": unix, "precip", "prob", "code", "feels", "uv", "gust", "is_day"}], any value
+    may be None. None when the fetch fails or the reply is malformed (not cached)."""
+    return _cached_hourly(_forecast_cache, FORECAST_URL, _FORECAST_FIELDS, lat, lon)
+
+
+def air_quality(lat, lon):
+    """Hourly air quality for the cell: [{"t": unix, "aqi", "pm25"}] or None."""
+    return _cached_hourly(_air_cache, AIR_URL, _AIR_FIELDS, lat, lon)
 
 
 # ---- place search ----

@@ -286,7 +286,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                             <span key={b} className="badge">{b}</span>
                           ))}
                           {weatherBadges.map((b) => (
-                            <span key={`weather-${b.label}`} className={`badge${b.level === "warning" ? " badge-warn" : ""}`}>{b.label}</span>
+                            <span key={`weather-${b.label}`} className={`badge ${b.level === "warning" ? "badge-warn" : "badge-weather"}`}>{b.label}</span>
                           ))}
                           {o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
                           {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}
