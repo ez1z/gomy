@@ -458,3 +458,10 @@ def test_buses_near_endpoint(client):
     r = client.get("/api/buses/near", params={"lat": 3.121, "lon": 101.654})
     assert r.status_code == 200 and "stops" in r.json()
     assert client.get("/api/buses/near", params={"lat": 3.121, "lon": 101.654, "km": 5}).status_code == 422
+
+
+def test_route_patterns(feed, monkeypatch):
+    monkeypatch.setattr(bus, "feeds_for", lambda pts: [feed])
+    out = bus.route_patterns("T100", (3.134, 101.686), day=datetime(2026, 12, 7, tzinfo=KL))
+    fwd = next(p for p in out if p["stops"][0].startswith("Stop 0"))
+    assert fwd["trips_today"] == 2 and fwd["first"] == "07:00" and fwd["last"] == "07:20"

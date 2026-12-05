@@ -463,6 +463,29 @@ def near(point, max_km=0.5, day=None, feeds=None):
     return out
 
 
+def route_patterns(route_short, point, day=None):
+    """Each stop pattern of a route (by its short name) in the feeds for point: the stop
+    names in order and how many trips run on day. For checking the timetables."""
+    day = (day or datetime.now(_tz())).replace(hour=0, minute=0, second=0, microsecond=0)
+    out = []
+    for feed in feeds_for([point]):
+        running = feed.services_on(day)
+        for pat in feed.patterns:
+            if feed.routes[pat["route"]]["short"] != route_short:
+                continue
+            starts = sorted(t for sid, ts in pat["starts"].items() if sid in running for t in ts)
+            out.append({
+                "feed": feed.id,
+                "stops": [f"{feed.stops[si][1]} ({feed.stops[si][2]:.5f},{feed.stops[si][3]:.5f})"
+                          for si in pat["stops"]],
+                "minutes": round(pat["offsets"][-1]),
+                "trips_today": len(starts),
+                "first": starts and "%02d:%02d" % divmod(starts[0] // 60, 60),
+                "last": starts and "%02d:%02d" % divmod(starts[-1] // 60, 60),
+            })
+    return out
+
+
 # ---- query ----
 
 def _next_departure(pat, pos, feed, at_ts):

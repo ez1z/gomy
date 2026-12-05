@@ -97,6 +97,13 @@ def buses_near(lat: float = Query(..., ge=MY_LAT[0], le=MY_LAT[1]),
     return {"state": bus.area_state([(lat, lon)]), "stops": bus.near((lat, lon), km)}
 
 
+@app.get("/api/buses/route")
+def bus_route(name: str = Query(..., max_length=20),
+              lat: float = Query(..., ge=MY_LAT[0], le=MY_LAT[1]),
+              lon: float = Query(..., ge=MY_LON[0], le=MY_LON[1])):
+    return {"patterns": bus.route_patterns(name, (lat, lon))}
+
+
 @app.get("/api/search")
 def search(q: str = Query(...)):
     q = q.strip()
