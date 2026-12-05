@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import { price, distance, stripParts, lineName, isPutrajaya, isRainy, rainText, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries, departLabel, hazardBadges, klLocalIso } from "./format.js";
+import { price, distance, stripParts, lineName, isPutrajaya, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries, departLabel, hazardBadges, klLocalIso } from "./format.js";
 import { problemCount } from "./reports.js";
 
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
@@ -163,7 +163,7 @@ function Notice({ kind, children }) {
   );
 }
 
-export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef }) {
+export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef, weatherSlot, wetMinutes }) {
   const refs = useRef([]);
   const result = plan.result;
   const options = result?.options ?? [];
@@ -209,13 +209,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
             </p>
           )}
           <div className="notices">
-            <div className={`rain-status rain-status-inline${isRainy(result.weather) ? " is-raining" : ""}`}>
-              <span className="rain-status-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2" /><path d="M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25" /></svg>
-              </span>
-              <span className="rain-status-text">{rainText(result.weather)}</span>
-              {result.weather?.simulated && <span className="rain-status-badge">Simulated</span>}
-            </div>
+            {weatherSlot}
             {(result.notices ?? []).map((n, i) => (
               <Notice key={i} kind={noticeKind(n)}>{n}</Notice>
             ))}
@@ -228,6 +222,9 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                 const sel = i === selected;
                 const times = departLabel(result.depart, o.arrive, today);
                 const weatherBadges = hazardBadges(o);
+                const wet = wetMinutes ? wetMinutes(o) : 0;
+                const modes = modeSummary(o);
+                const showModes = !(modes.length === 1 && modes[0].label.replace(/\s/g, "") === o.name.replace(/\s/g, ""));
                 return (
                   <div
                     key={i}
@@ -246,8 +243,8 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                       <span className="option-card-top">
                         <span>
                           <span className="option-name">{o.name}</span>
-                          <span className="option-modes">
-                            {modeSummary(o).map((m, j) => (
+                          <span className="option-modes" hidden={!showModes}>
+                            {modes.map((m, j) => (
                               <Fragment key={j}>
                                 {j > 0 && <span aria-hidden="true">·</span>}
                                 {m.color && <span className="line-dot" style={{ "--line": m.color }} />}
@@ -280,7 +277,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                       </span>
                       {times && <span className="option-times">{times}</span>}
                       <Strip option={o} />
-                      {(o.badges?.length > 0 || weatherBadges.length > 0 || o.over_limit || o.reports?.length > 0) && (
+                      {(o.badges?.length > 0 || weatherBadges.length > 0 || wet > 0 || o.over_limit || o.reports?.length > 0) && (
                         <span className="option-badges">
                           {(o.badges ?? []).map((b) => (
                             <span key={b} className="badge">{b}</span>
@@ -288,6 +285,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                           {weatherBadges.map((b) => (
                             <span key={`weather-${b.label}`} className={`badge ${b.level === "warning" ? "badge-warn" : "badge-weather"}`}>{b.label}</span>
                           ))}
+                          {wet > 0 && <span className="badge badge-weather">{wet} min walk in rain</span>}
                           {o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
                           {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}
                         </span>

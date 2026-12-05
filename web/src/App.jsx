@@ -10,7 +10,9 @@ import { loadPrefs, savePrefs, priorityLabel, DEFAULT_PREFS } from "./prefs.js";
 import { planTrip, createTrip, getTrip } from "./api.js";
 import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.js";
 import { DEMO_TRIPS, activeDemo, inKlangValley, MSG_OUTSIDE } from "./geo.js";
-import { isRainy, rainText, DEPART_CHOICES, departBounds, departError, departKey, resolveDepart } from "./format.js";
+import { DEPART_CHOICES, departBounds, departError, departKey, resolveDepart, departOptions, klLocalIso, clockLabel } from "./format.js";
+import RainCard from "./RainCard.jsx";
+import { fetchHourly, chipRain, wetWalkMinutes } from "./weather.js";
 import { firstFocusable } from "./focus.js";
 
 // The element that had focus before a dialog or report opened, or null.
@@ -43,6 +45,8 @@ export default function App() {
   const [from, setFrom] = useState(null);
   const [to, setTo] = useState(null);
   const [picking, setPicking] = useState(null);
+  const [step, setStep] = useState("from"); // from | to | when
+  const [wxRows, setWxRows] = useState([]);
   const [pickMsg, setPickMsg] = useState({ field: null, text: "" });
   const [rain, setRain] = useState(false);
   // Departure for this trip only (not saved): a DEPART_CHOICES id, plus the picked KL time for "pick".
@@ -82,6 +86,7 @@ export default function App() {
         setPrefs(st.prefs);
         setFrom(st.from);
         setTo(st.to);
+        setStep("when");
         setStage("results");
         clearParam();
       })
@@ -175,12 +180,41 @@ export default function App() {
   const priority = prefs ? priorityLabel(prefs.priority) : "";
   const prefsLabel = `Priority: ${priority}. Change travel preferences`;
   const activeLabel = activeDemo(from, to);
-  // Rain line: the planned trip's weather, else the demo switch, else nothing.
-  const weather = plan.status === "done" ? plan.result?.weather : null;
-  const rainInfo = weather ?? (rain ? { simulated: true } : null);
   const departNow = new Date();
   const pickBounds = departBounds(departNow);
   const pickError = departChoice === "pick" ? departError(departPick, departNow) : "";
+  const chips = departOptions(departNow);
+  const departIso = (() => {
+    const local = resolveDepart(departChoice, departPick, departNow) ?? klLocalIso(departNow);
+    return `${local}:00+08:00`;
+  })();
+  const best = plan.status === "done" ? plan.result?.options?.[0] : null;
+  const chosenOption = plan.status === "done" ? plan.result?.options?.[selected] : null;
+  const weatherKnown = plan.status === "done" && plan.result?.weather?.known;
+
+  // Hourly rain for the start of the trip, fetched by this device (works even when the server can't).
+  useEffect(() => {
+    if (!from) {
+      setWxRows([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetchHourly(from.lat, from.lon, ctrl.signal)
+      .then(setWxRows)
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [from]);
+
+  // Keep the step in line with what is filled in.
+  useEffect(() => {
+    if (!from) setStep("from");
+    else if (!to && step === "when") setStep("to");
+  }, [from, to, step]);
+
+  function leaveAt(ts) {
+    setDepartPick(klLocalIso(new Date(ts * 1000)));
+    setDepartChoice("pick");
+  }
 
   function openPrefs(e) {
     prefsOpener.current = e.currentTarget;
@@ -197,6 +231,9 @@ export default function App() {
     (field === "from" ? setFrom : setTo)(place);
     setPicking(null);
     setPickMsg({ field: null, text: "" });
+    if (!place) return;
+    if (field === "from") setStep(to ? "when" : "to");
+    else setStep(from ? "when" : "from");
   }
 
   function onPick({ lat, lon }) {
@@ -276,7 +313,7 @@ export default function App() {
 
   return (
     <>
-      <div className="app" inert={editing} aria-hidden={editing || undefined}>
+      <div className={`app${stage === "results" && view === "plan" ? " is-results" : ""}`} inert={editing} aria-hidden={editing || undefined}>
         <div className={`map-area${stage === "journey" ? " map-area-journey" : ""}`}>
           <MapView
             from={from}
@@ -305,6 +342,7 @@ export default function App() {
                   aria-label="Back to planner"
                   onClick={() => {
                     pendingFocus.current = findBtn.current;
+                    setStep("when");
                     setStage("home");
                   }}
                 >
@@ -364,170 +402,233 @@ export default function App() {
             )}
             {view === "details" && detail && <ReportDetails report={detail} onClose={backToPlan} onChanged={bump} />}
 
-            <div hidden={view !== "plan" || stage !== "home"}>
-              <div className="panel-head">
-                <p className="panel-title">Plan a trip</p>
-                <p className="panel-sub">Walking, trains and e-hailing across the Klang Valley.</p>
-                {prefs?.mobility && (
-                  <div className="oku-home-pill">
-                    <span className="oku-home-pill-dot" aria-hidden="true" />
-                    Walking kept under 300 m
-                  </div>
+            <div hidden={view !== "plan" || stage !== "home"} className="planner">
+              {tripError && !from && !to && <p className="field-error" role="alert">{tripError}</p>}
+
+              <div className="step-head">
+                <ol className="step-dots" aria-label={`Step ${["from", "to", "when"].indexOf(step) + 1} of 3`}>
+                  {["from", "to", "when"].map((k, i) => {
+                    const idx = ["from", "to", "when"].indexOf(step);
+                    return <li key={k} className={i < idx ? "is-done" : i === idx ? "is-on" : ""} aria-hidden="true" />;
+                  })}
+                </ol>
+                {step !== "from" && (
+                  <button
+                    type="button"
+                    className="step-back"
+                    onClick={() => {
+                      setPicking(null);
+                      setStep(step === "when" ? "to" : "from");
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+                    Back
+                  </button>
                 )}
               </div>
 
-              {tripError && !from && !to && <p className="field-error" role="alert">{tripError}</p>}
-
-              {rainInfo && (
-                <div className={`rain-status${isRainy(rainInfo) ? " is-raining" : ""}`}>
-                  <span className="rain-status-icon" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2" /><path d="M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25" /></svg>
-                  </span>
-                  <span className="rain-status-text">{rainText(rainInfo)}</span>
-                  {rainInfo.simulated && <span className="rain-status-badge">Simulated</span>}
+              {(from || to) && step !== "from" && (
+                <div className="trip-summary">
+                  <button type="button" className="trip-summary-row" onClick={() => setStep("from")} aria-label={`From ${from?.name ?? "not set"}. Change`}>
+                    <span className="place-dot place-dot-start" aria-hidden="true" />
+                    <span className="trip-summary-label">From</span>
+                    <span className="trip-summary-name">{from?.name ?? "Choose a start"}</span>
+                    <span className="trip-summary-edit" aria-hidden="true">Change</span>
+                  </button>
+                  {step === "when" && (
+                    <button type="button" className="trip-summary-row" onClick={() => setStep("to")} aria-label={`To ${to?.name ?? "not set"}. Change`}>
+                      <span className="place-dot place-dot-end" aria-hidden="true" />
+                      <span className="trip-summary-label">To</span>
+                      <span className="trip-summary-name">{to?.name}</span>
+                      <span className="trip-summary-edit" aria-hidden="true">Change</span>
+                    </button>
+                  )}
+                  {step === "when" && (
+                    <button
+                      type="button"
+                      className="trip-swap"
+                      aria-label="Swap start and destination"
+                      onClick={() => {
+                        setFrom(to);
+                        setTo(from);
+                        setPicking(null);
+                      }}
+                    >
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 4v16M7 4 4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3" /></svg>
+                    </button>
+                  )}
                 </div>
               )}
 
-              <div className="place-fields">
-                <PlaceField
-                  label="From"
-                  dot="start"
-                  value={from}
-                  onChange={(p) => setPlace("from", p)}
-                  picking={picking === "from"}
-                  onTogglePicking={() => togglePicking("from")}
-                  showLocation
-                  externalMessage={pickMsg.field === "from" ? pickMsg.text : ""}
-                />
-                <div className="place-divider">
-                  <div className="place-divider-line" aria-hidden="true" />
+              {step === "from" && (
+                <>
+                  <PlaceField
+                    label="From"
+                    question="Where are you starting?"
+                    value={from}
+                    onChange={(p) => setPlace("from", p)}
+                    picking={picking === "from"}
+                    onTogglePicking={() => togglePicking("from")}
+                    showLocation
+                    autoFocus
+                    externalMessage={pickMsg.field === "from" ? pickMsg.text : ""}
+                  />
+                  {from && (
+                    <button type="button" className="btn-primary btn-next" onClick={() => setStep(to ? "when" : "to")}>
+                      Next: destination
+                    </button>
+                  )}
+                  <div className="demo-trips">
+                    <p className="demo-trips-label">No place in mind? Try a demo trip</p>
+                    <div className="demo-chips">
+                      {DEMO_TRIPS.map((t) => {
+                        const on = activeLabel === t.label;
+                        return (
+                          <button
+                            key={t.label}
+                            type="button"
+                            className={`demo-chip${on ? " demo-chip-active" : ""}`}
+                            aria-pressed={on}
+                            onClick={() => {
+                              setFrom(t.from);
+                              setTo(t.to);
+                              setPicking(null);
+                              setStep("when");
+                            }}
+                          >
+                            {t.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {step === "to" && (
+                <>
+                  <PlaceField
+                    label="To"
+                    question="Where are you going?"
+                    value={to}
+                    onChange={(p) => setPlace("to", p)}
+                    picking={picking === "to"}
+                    onTogglePicking={() => togglePicking("to")}
+                    autoFocus
+                    externalMessage={pickMsg.field === "to" ? pickMsg.text : ""}
+                  />
+                  {to && (
+                    <button type="button" className="btn-primary btn-next" onClick={() => setStep("when")}>
+                      Next: when
+                    </button>
+                  )}
+                </>
+              )}
+
+              {step === "when" && (
+                <>
+                  <div className="depart-picker" role="group" aria-labelledby={departId}>
+                    <p className="step-question" id={departId}>When are you leaving?</p>
+                    <div className="time-grid">
+                      {chips.map((c) => {
+                        const on = departChoice === c.id;
+                        const at = c.id === "pick" ? departPick : c.depart;
+                        const ts = c.id === "now" ? departNow.getTime() / 1000 : at ? Date.parse(`${at}:00+08:00`) / 1000 : null;
+                        const wx = ts ? chipRain(wxRows, ts) : { level: "unknown", text: "" };
+                        const time = c.id === "pick" ? (departPick ? clockLabel(departPick) : "Choose") : clockLabel(`${c.depart ?? klLocalIso(departNow)}`);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`time-tile${on ? " is-on" : ""}`}
+                            aria-pressed={on}
+                            onClick={() => setDepartChoice(c.id)}
+                          >
+                            <span className="time-tile-label">{c.label}</span>
+                            <span className="time-tile-time">{time}</span>
+                            {wx.text && (
+                              <span className={`time-tile-wx wx-${wx.level}`}>
+                                <span className="wx-dot" aria-hidden="true" />
+                                {wx.text}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {departChoice === "pick" && (
+                      <div className="depart-pick">
+                        <label className="depart-pick-label" htmlFor={departInputId}>Leave at (Kuala Lumpur time)</label>
+                        <input
+                          id={departInputId}
+                          type="datetime-local"
+                          className="field-input depart-input"
+                          min={pickBounds.min}
+                          max={pickBounds.max}
+                          value={departPick}
+                          aria-describedby={`${departInputId}-hint`}
+                          onChange={(e) => setDepartPick(e.target.value)}
+                        />
+                        <p
+                          className={pickError ? "field-error depart-pick-hint" : "depart-pick-hint"}
+                          id={`${departInputId}-hint`}
+                          aria-live="polite"
+                        >
+                          {pickError || (departPick ? "" : "Until you pick a time, routes are for leaving now.")}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <RainCard
+                    rows={wxRows}
+                    depart={best?.legs?.[0]?.start ?? departIso}
+                    arrive={best?.arrive}
+                    simulated={rain}
+                    compact
+                    onLeaveAt={leaveAt}
+                  />
+
                   <button
                     type="button"
-                    className="small-btn"
-                    disabled={!from && !to}
+                    ref={findBtn}
+                    className="btn-primary btn-find"
+                    disabled={!from || !to || !!pickError}
                     onClick={() => {
-                      setFrom(to);
-                      setTo(from);
-                      setPicking(null);
+                      pendingFocus.current = resultsHeading.current;
+                      setStage("results");
                     }}
                   >
-                    Swap
+                    <span>Find routes</span>
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                   </button>
-                </div>
-                <PlaceField
-                  label="To"
-                  dot="end"
-                  value={to}
-                  onChange={(p) => setPlace("to", p)}
-                  picking={picking === "to"}
-                  onTogglePicking={() => togglePicking("to")}
-                  externalMessage={pickMsg.field === "to" ? pickMsg.text : ""}
-                />
-              </div>
 
-              <p className="field-hint" aria-live="polite">
-                {picking === "from" && "Tap the map to set From"}
-                {picking === "to" && "Tap the map to set To"}
-              </p>
-
-              <div className="depart-picker" role="group" aria-labelledby={departId}>
-                <p className="depart-title" id={departId}>Leave</p>
-                <div className="chip-row depart-chips">
-                  {DEPART_CHOICES.map((c) => (
+                  <div className="demo-switch-row">
+                    <div className="demo-switch-text">
+                      <p className="demo-switch-title" id={titleId}>Pretend it's raining</p>
+                      <p className="demo-switch-sub">Demo tool: see how routes change in rain.</p>
+                    </div>
                     <button
-                      key={c.id}
                       type="button"
-                      className={`chip${departChoice === c.id ? " chip-on" : ""}`}
-                      aria-pressed={departChoice === c.id}
-                      onClick={() => setDepartChoice(c.id)}
+                      role="switch"
+                      aria-checked={rain}
+                      aria-labelledby={titleId}
+                      className="toggle"
+                      onClick={() => setRain((r) => !r)}
                     >
-                      {c.label}
+                      <span className="toggle-track"><span className="toggle-thumb" /></span>
                     </button>
-                  ))}
-                </div>
-                {departChoice === "pick" && (
-                  <div className="depart-pick">
-                    <label className="depart-pick-label" htmlFor={departInputId}>Leave at (Kuala Lumpur time)</label>
-                    <input
-                      id={departInputId}
-                      type="datetime-local"
-                      className="field-input depart-input"
-                      min={pickBounds.min}
-                      max={pickBounds.max}
-                      value={departPick}
-                      aria-describedby={`${departInputId}-hint`}
-                      onChange={(e) => setDepartPick(e.target.value)}
-                    />
-                    <p
-                      className={pickError ? "field-error depart-pick-hint" : "depart-pick-hint"}
-                      id={`${departInputId}-hint`}
-                      aria-live="polite"
-                    >
-                      {pickError || (departPick ? "" : "Until you pick a time, routes are for leaving now.")}
-                    </p>
                   </div>
-                )}
-              </div>
+                </>
+              )}
 
-              <div className="demo-trips">
-                <p className="demo-trips-label">Or try a trip:</p>
-                <div className="demo-chips">
-                  {DEMO_TRIPS.map((t) => {
-                    const on = activeLabel === t.label;
-                    return (
-                      <button
-                        key={t.label}
-                        type="button"
-                        className={`demo-chip${on ? " demo-chip-active" : ""}`}
-                        aria-pressed={on}
-                        onClick={() => {
-                          setFrom(t.from);
-                          setTo(t.to);
-                          setPicking(null);
-                        }}
-                      >
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="demo-switch-row">
-                <div className="demo-switch-text">
-                  <p className="demo-switch-title" id={titleId}>Pretend it's raining</p>
-                  <p className="demo-switch-sub">Demo tool only.</p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={rain}
-                  aria-labelledby={titleId}
-                  className="toggle"
-                  onClick={() => setRain((r) => !r)}
-                >
-                  <span className="toggle-track"><span className="toggle-thumb" /></span>
+              <div className="panel-foot">
+                {prefs?.mobility && <span className="oku-home-pill"><span className="oku-home-pill-dot" aria-hidden="true" />Walking kept under 300 m</span>}
+                <button type="button" ref={reportBtnHome} className="link-btn" onClick={startReport}>
+                  Report a problem on the map
                 </button>
+                <p className="estimate-footnote">Prices and times are estimates, not live.</p>
               </div>
-
-              <button
-                type="button"
-                ref={findBtn}
-                className="btn-primary btn-find"
-                disabled={!from || !to}
-                onClick={() => {
-                  pendingFocus.current = resultsHeading.current;
-                  setStage("results");
-                }}
-              >
-                <span>Find routes</span>
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-              </button>
-
-              <button type="button" ref={reportBtnHome} className="btn-ghost btn-report" onClick={startReport}>
-                Report a problem
-              </button>
-              <p className="estimate-footnote">Prices and times are estimates, not live.</p>
             </div>
 
             <div hidden={view !== "plan" || stage !== "results"}>
@@ -535,6 +636,21 @@ export default function App() {
                 <h2 className="panel-title" tabIndex={-1} ref={resultsHeading}>Route options</h2>
               </div>
               <Options
+                weatherSlot={
+                  plan.status === "done" && (
+                    <RainCard
+                      rows={wxRows}
+                      depart={chosenOption?.legs?.[0]?.start ?? plan.result?.depart}
+                      arrive={chosenOption?.arrive}
+                      simulated={plan.result?.weather?.simulated}
+                      serverSummary={plan.result?.weather?.summary}
+                      onLeaveAt={(ts) => {
+                        leaveAt(ts);
+                      }}
+                    />
+                  )
+                }
+                wetMinutes={weatherKnown ? null : (o) => wetWalkMinutes(o, wxRows)}
                 plan={plan}
                 selected={selected}
                 onSelect={setSelected}
@@ -544,8 +660,8 @@ export default function App() {
                 onStartJourney={startJourney}
                 startRef={startBtn}
               />
-              <button type="button" ref={reportBtnResults} className="btn-ghost btn-report" onClick={startReport}>
-                Report a problem
+              <button type="button" ref={reportBtnResults} className="link-btn" onClick={startReport}>
+                Report a problem on the map
               </button>
             </div>
           </div>
