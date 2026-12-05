@@ -76,6 +76,9 @@ def test_ride_uses_next_weekday_departure(feed):
     assert datetime.fromtimestamp(best["board_ts"], KL).strftime("%H:%M") == "07:00"
     assert best["fare_estimated"] is True and best["fare"] is None
     assert len(best["path"]) == 5
+    # the next bus is listed too, so a long walk can still catch a later one
+    assert [datetime.fromtimestamp(t, KL).strftime("%H:%M") for t in best["board_options"]] == [
+        "07:00", "07:20"]
     # the slow route is offered after the fast one
     routes = [r["route"] for r in bus.rides(o, d, ts(7, 6, 58), feeds=[feed])]
     assert routes[0] == "T100" and "T200" in routes
@@ -343,3 +346,41 @@ def test_bus_notices():
     res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(bus=False),
                       services=svc)
     assert engine.NOTICE_BUS_LOADING not in res["notices"]
+
+
+def test_missed_bus_takes_the_next_one():
+    import test_engine
+    o, d = test_engine.KL_SENTRAL, test_engine.PAVILION
+    ride = fake_ride((o[0] + 0.004, o[1]), (d[0] - 0.001, d[1]), wait=0, ride=12)
+    ride["board_after_min"] = 0  # leaves at once: the walk to the stop misses it
+
+    svc = BusServices([ride])
+    base = svc.bus_rides
+
+    def with_later(o_, d_, ts, access, limit):
+        out = base(o_, d_, ts, access, limit)
+        for r in out:
+            r["board_options"] = [r["board_ts"], r["board_ts"] + 600, r["board_ts"] + 1200]
+        return out
+    svc.bus_rides = with_later
+    res = engine.plan(*o, *d, test_engine.prefs(train=False, ehail=False), services=svc)
+    op = next(op for op in res["options"] if op["name"].startswith("Bus"))
+    walk1, b, _ = op["legs"]
+    assert b["wait_min"] == 10 - walk1["min"]
+
+
+def test_wait_ready_returns_when_loaded(monkeypatch):
+    monkeypatch.setattr(bus, "feeds_for", lambda pts: [])
+    states = iter(["loading", "loading", "ready"])
+    monkeypatch.setattr(bus, "area_state", lambda pts: next(states, "ready"))
+    monkeypatch.setattr(bus.time, "sleep", lambda s: None)
+    bus.wait_ready([(3.14, 101.69)], timeout_s=5)
+
+
+def test_wait_ready_gives_up(monkeypatch):
+    monkeypatch.setattr(bus, "feeds_for", lambda pts: [])
+    monkeypatch.setattr(bus, "area_state", lambda pts: "loading")
+    t = iter(range(100))
+    monkeypatch.setattr(bus, "_clock", lambda: next(t))
+    monkeypatch.setattr(bus.time, "sleep", lambda s: None)
+    bus.wait_ready([(3.14, 101.69)], timeout_s=3)
