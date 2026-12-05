@@ -22,6 +22,7 @@ HOST_INTERVALS = {
     "nominatim.openstreetmap.org": 1.1,
     "api.open-meteo.com": 0.0,
     "air-quality-api.open-meteo.com": 0.0,
+    "api.met.no": 0.0,
 }
 
 ROUTE_TIMEOUT_S = 5
@@ -87,10 +88,11 @@ _weather_cache = LRUCache(500)
 _search_cache = LRUCache(500)
 _forecast_cache = LRUCache(500)
 _air_cache = LRUCache(500)
+_metno_cache = LRUCache(500)
 
 
 def clear_caches():
-    for c in (_route_cache, _weather_cache, _search_cache, _forecast_cache, _air_cache):
+    for c in (_route_cache, _weather_cache, _search_cache, _forecast_cache, _air_cache, _metno_cache):
         c.clear()
     with _locks_guard:
         _tripped.clear()
@@ -293,8 +295,96 @@ _AIR_FIELDS = {"aqi": "us_aqi", "pm25": "pm2_5"}
 def forecast(lat, lon):
     """Hourly forecast for the 0.05 degree cell around (lat, lon), sorted by time:
     [{"t": unix, "precip", "prob", "code", "feels", "uv", "gust", "is_day"}], any value
-    may be None. None when the fetch fails or the reply is malformed (not cached)."""
-    return _cached_hourly(_forecast_cache, FORECAST_URL, _FORECAST_FIELDS, lat, lon)
+    may be None. Open-Meteo first, MET Norway when that fails. None when both fail
+    or reply with junk (not cached)."""
+    rows = _cached_hourly(_forecast_cache, FORECAST_URL, _FORECAST_FIELDS, lat, lon)
+    if rows is not None:
+        WEATHER_SOURCE["last"] = "open-meteo"
+        return rows
+    key = forecast_cell(lat, lon)
+    hit = _metno_cache.get(key)
+    if hit is not None and _clock() - hit[0] < FORECAST_TTL_S:
+        return hit[1]
+    try:
+        rows = metno_rows(http_get_json(METNO_URL.format(lat=key[0], lon=key[1]), timeout=WEATHER_TIMEOUT_S))
+    except Exception as e:
+        WEATHER_SOURCE["error"] = type(e).__name__
+        return None
+    if rows is None:
+        return None
+    WEATHER_SOURCE["last"] = "met.no"
+    _metno_cache.set(key, (_clock(), rows))
+    return rows
+
+
+# MET Norway's free forecast (no key; it asks for a User-Agent that names the app).
+METNO_URL = "https://api.met.no/weatherapi/locationforecast/2.0/complete?lat={lat}&lon={lon}"
+WEATHER_SOURCE = {"last": None, "error": None}
+
+# MET symbol -> (WMO-like weather code, rough chance of rain %).
+_SYMBOL_RAIN = (
+    ("thunder", 95, 85),
+    ("heavyrain", 65, 85),
+    ("heavysleet", 65, 85),
+    ("lightrain", 61, 55),
+    ("rain", 63, 75),
+    ("sleet", 63, 70),
+    ("fog", 45, 10),
+    ("cloudy", 3, 15),
+    ("partlycloudy", 2, 10),
+    ("fair", 1, 5),
+    ("clearsky", 0, 0),
+)
+
+
+def _symbol(code):
+    base = (code or "").split("_")[0]
+    for name, wmo, prob in _SYMBOL_RAIN:
+        if base == name or (name in ("thunder", "heavyrain", "lightrain", "rain", "sleet", "heavysleet") and name in base):
+            return wmo, prob
+    return None, None
+
+
+def metno_rows(data):
+    """MET Norway locationforecast JSON -> the same hourly rows as forecast(), or None.
+
+    Only hourly steps (those with next_1_hours) are kept. The chance of rain comes from
+    the probability field when MET gives one, otherwise from the weather symbol."""
+    import datetime as _dt
+    series = (data or {}).get("properties", {}).get("timeseries") if isinstance(data, dict) else None
+    if not isinstance(series, list):
+        return None
+    rows = {}
+    for item in series:
+        try:
+            nxt = item["data"].get("next_1_hours")
+            if not nxt:
+                continue
+            t = int(_dt.datetime.fromisoformat(item["time"].replace("Z", "+00:00")).timestamp())
+            inst = item["data"].get("instant", {}).get("details", {}) or {}
+            det = nxt.get("details", {}) or {}
+            sym = (nxt.get("summary") or {}).get("symbol_code") or ""
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        code, prob = _symbol(sym)
+        precip = _num(det.get("precipitation_amount"))
+        p = _num(det.get("probability_of_precipitation"))
+        if p is not None:
+            prob = p
+        elif precip is not None and precip > 0 and (prob is None or prob < 40):
+            prob = 40
+        gust = _num(inst.get("wind_speed_of_gust"))
+        rows[t] = {
+            "t": t,
+            "precip": precip,
+            "prob": int(round(prob)) if prob is not None else None,
+            "code": code,
+            "feels": _num(inst.get("air_temperature")),
+            "uv": _num(inst.get("ultraviolet_index_clear_sky")),
+            "gust": round(gust * 3.6, 1) if gust is not None else None,
+            "is_day": 0 if sym.endswith("_night") else 1,
+        }
+    return [rows[t] for t in sorted(rows)] or None
 
 
 def air_quality(lat, lon):
