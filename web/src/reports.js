@@ -7,6 +7,7 @@ export const REPORT_TYPES = [
   { value: "no_sidewalk", label: "No sidewalk", symbol: "W" },
   { value: "no_shelter", label: "No shelter", symbol: "S" },
   { value: "unsafe", label: "Feels unsafe", symbol: "!" },
+  { value: "flooded", label: "Flooded / pools water", symbol: "F", hint: "After rain", tone: "water" },
 ];
 
 export const NOTE_MAX = 200;

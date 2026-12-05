@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import { price, distance, stripParts, lineName, isPutrajaya, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries, departLabel, hazardBadges, klLocalIso } from "./format.js";
+import { price, distance, stripParts, coverSplitText, lineName, isPutrajaya, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries, departLabel, hazardBadges, klLocalIso } from "./format.js";
 import { problemCount } from "./reports.js";
 
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
@@ -49,7 +49,7 @@ function Strip({ option }) {
         {parts.map((p, i) => (
           <span
             key={i}
-            className={`js-seg js-${p.mode}${isPutrajaya(p.color, p.line) ? " js-light" : ""}`}
+            className={`js-seg js-${p.mode}${p.covered ? " js-covered" : ""}${isPutrajaya(p.color, p.line) ? " js-light" : ""}`}
             style={{ flex: Math.max(p.share, 0.02), "--line": p.color }}
           >
             <span className="js-label">{stripLabel(p, parts.length)}</span>
@@ -61,7 +61,7 @@ function Strip({ option }) {
         {legendEntries(parts).map(([label, p]) => (
           <span key={label}>
             <span
-              className={`legend-swatch swatch-${p.mode}`}
+              className={`legend-swatch swatch-${p.mode}${p.covered ? " swatch-covered" : ""}`}
               style={p.mode === "train" || p.mode === "bus" ? { "--line": p.color } : undefined}
             />
             {label}
@@ -167,7 +167,7 @@ function Notice({ kind, children }) {
   );
 }
 
-export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef, weatherSlot, wetMinutes }) {
+export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef, weatherSlot, wetMinutes, tipsSlot }) {
   const refs = useRef([]);
   const result = plan.result;
   const options = result?.options ?? [];
@@ -228,6 +228,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
               {options.map((o, i) => {
                 const sel = i === selected;
                 const times = departLabel(result.depart, o.arrive, today);
+                const coverSplit = coverSplitText(o);
                 const weatherBadges = hazardBadges(o);
                 const wet = wetMinutes ? wetMinutes(o) : 0;
                 const modes = modeSummary(o);
@@ -275,25 +276,30 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="7" r="3" /><path d="M5.5 20a6.5 6.5 0 0 1 13 0" /></svg>
                           <span>{distance(o.walk_km)} walk</span>
                         </span>
-                        {o.covered_km > 0 && (
-                          <span className="option-metric option-metric-cover">
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 14 12 6l8 8" /><path d="M12 6v14" /></svg>
-                            <span>{distance(o.covered_km)} covered</span>
-                          </span>
-                        )}
                       </span>
+                      {coverSplit && (
+                        <span className="option-metric option-metric-cover option-cover-split">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 14 12 6l8 8" /><path d="M12 6v14" /></svg>
+                          <span>{coverSplit}</span>
+                        </span>
+                      )}
                       {times && <span className="option-times">{times}</span>}
                       <Strip option={o} />
-                      {(o.badges?.length > 0 || weatherBadges.length > 0 || wet > 0 || (overTag && o.over_limit) || o.reports?.length > 0) && (
+                      {(o.badges?.length > 0 || o.breaks?.length > 0 || weatherBadges.length > 0 || wet > 0 || (overTag && o.over_limit) || o.reports?.length > 0) && (
                         <span className="option-badges">
                           {(o.badges ?? []).map((b) => (
                             <span key={b} className="badge">{b}</span>
+                          ))}
+                          {(o.breaks ?? []).map((b) => (
+                            <span key={`break-${b}`} className="badge badge-warn">
+                              <span className="visually-hidden">Outside your settings: </span>{b}
+                            </span>
                           ))}
                           {weatherBadges.map((b) => (
                             <span key={`weather-${b.label}`} className={`badge ${b.level === "warning" ? "badge-warn" : "badge-weather"}`}>{b.label}</span>
                           ))}
                           {wet > 0 && <span className="badge badge-weather">{wet} min walk in rain</span>}
-                          {overTag && o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
+                          {overTag && o.over_limit && !(o.breaks?.length > 0) && <span className="badge badge-warn">More walking than you chose</span>}
                           {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}
                         </span>
                       )}
@@ -307,6 +313,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
             );
           })()}
 
+          {chosen && tipsSlot}
           {chosen && (
             <>
               <div className="results-action">

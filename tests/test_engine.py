@@ -104,10 +104,25 @@ def test_score_priority_ordering():
 
 
 def test_score_adds_weather_penalty():
-    o = opt(10, [0, 0], walk_km=1.0, open_km=0.8)
+    o = opt(10, [0, 0])
     assert score(o, "mix") == 10
     o["weather_penalty"] = 12.5
     assert score(o, "mix") == 22.5
+
+
+def test_score_counts_walking_by_walk_setting():
+    o = opt(10, [0, 0], walk_km=1.2)  # 15 walking minutes
+    assert score(o, "mix", "lots") == 10 + 0.4 * 15
+    assert score(o, "mix", "some") == 10 + 15
+    assert score(o, "mix", "little") == 10 + 2 * 15
+    assert score(o, "mix", "lots", mobility=True) == 10 + 3 * 15
+    # a walk-free trip beats a slightly quicker one with a long walk
+    assert score(opt(25, [3, 3]), "mix") < score(opt(20, [2, 2], walk_km=1.0), "mix")
+
+
+def test_score_counts_changes():
+    two = {**opt(20, [0, 0]), "legs": [{"mode": "ehail"}, {"mode": "train", "segments": [1]}]}
+    assert score(two, "mix") == 20 + engine.TRANSFER_PENALTY_MIN
 
 
 def test_badges_and_ties():
@@ -156,7 +171,7 @@ def test_shape_and_train_option():
     assert res["weather"] == {"raining": False, "simulated": False, "known": True,
                               "level": "ok", "summary": "Dry for your trip", "hazards": []}
     keys = {"name", "minutes", "cost", "walk_km", "covered_km", "open_km", "over_limit",
-            "badges", "why", "legs", "arrive", "hazards", "weather_penalty"}
+            "badges", "why", "legs", "arrive", "hazards", "weather_penalty", "breaks"}
     for o in res["options"]:
         assert set(o) == keys
         assert o["hazards"] == [] and o["weather_penalty"] == 0.0
@@ -194,9 +209,8 @@ def test_ehail_leg_price_and_wait():
 
 def test_walk_leg_cover_fields():
     res, _ = run(prefs(train=False, ehail=False, walk="lots"), FakeServices(cover=0.5))
-    o = res["options"][0]
+    o = next(o for o in res["options"] if o["name"] == "Walk")
     leg = o["legs"][0]
-    assert o["name"] == "Walk"
     assert 0.3 < leg["covered_share"] <= 1
     assert leg["covered_paths"]
     assert o["covered_km"] > 0 and o["open_km"] == round(o["walk_km"] - o["covered_km"], 2)
@@ -209,11 +223,47 @@ def test_filter_drops_over_limit():
     assert engine.NOTICE_OVER_LIMIT not in res["notices"]
 
 
-def test_all_over_limit_flagged():
-    res, _ = run(prefs(train=False, ehail=False, walk="little"))
+def test_all_over_limit_flagged(monkeypatch):
+    monkeypatch.setattr(engine, "RELAX_WHEN_NOTHING_FITS", False)
+    res, _ = run(prefs(train=False, ehail=False, walk="lots"))
     assert [o["name"] for o in res["options"]] == ["Walk"]
     assert res["options"][0]["over_limit"] is True
     assert "Every route needs more walking than you chose." in res["notices"]
+
+
+def test_nothing_fits_shows_every_other_way_marked():
+    # Grab and trains off, little walking: the walk alone breaks the settings,
+    # so the other ways are offered, each saying what it breaks
+    res, _ = run(prefs(train=False, ehail=False, walk="little"))
+    names = [o["name"] for o in res["options"]]
+    assert "Grab/Bolt" in names and any("Train" in n for n in names)
+    assert "Walk" not in names  # a long walk-only trip is never offered beside other ways
+    assert engine.NOTICE_RELAXED in res["notices"]
+    assert engine.NOTICE_OVER_LIMIT not in res["notices"]
+    for o in res["options"]:
+        assert o["over_limit"] is True and o["breaks"]
+    grab = next(o for o in res["options"] if o["name"] == "Grab/Bolt")
+    assert grab["breaks"] == ["Uses Grab/Bolt, which you turned off"]
+    train = next(o for o in res["options"] if "Train" in o["name"])
+    assert "Uses the train, which you turned off" in train["breaks"]
+
+
+def test_settings_that_fit_have_no_breaks():
+    res, _ = run()
+    assert res["options"] and all(o["breaks"] == [] for o in res["options"])
+    assert engine.NOTICE_RELAXED not in res["notices"]
+
+
+def test_long_walk_only_never_beside_other_ways():
+    # lots of walking allows a long trip, but past the walk-only cap it is dropped
+    res, _ = run(prefs(walk="little"), o=KL_SENTRAL, d=PAVILION)
+    assert all(not (all(l["mode"] == "walk" for l in o["legs"]) and o["walk_km"] > 1.5)
+               for o in res["options"])
+
+
+def test_short_walk_only_kept_when_it_breaks_nothing_else():
+    res, _ = run(prefs(train=False, ehail=False, walk="lots"))
+    assert "Walk" in [o["name"] for o in res["options"]]
 
 
 def test_mobility_cap_and_notice():
@@ -240,9 +290,10 @@ def test_trains_left_out_while_closed():
     assert engine.NOTICE_TRAINS_CLOSED not in res["notices"] and trains(res)
 
 
-def test_long_walk_shown_after_all_is_routed_not_straight():
+def test_long_walk_shown_after_all_is_routed_not_straight(monkeypatch):
     # 3am, no Grab/Bolt, trains closed: the long walk-only trip is all that is left,
     # so it must follow the streets rather than be a straight-line estimate
+    monkeypatch.setattr(engine, "RELAX_WHEN_NOTHING_FITS", False)
     res, svc = run(prefs(now=datetime(2026, 12, 5, 3, 0), ehail=False, walk="little"))
     [walk] = res["options"]
     assert walk["name"] == "Walk" and walk["over_limit"] is True
@@ -293,7 +344,7 @@ def test_weather_simulated_and_unknown():
 
 def test_sorted_by_score_and_badges_present():
     res, _ = run()
-    scores = [score(o, "mix") for o in res["options"]]
+    scores = [score(o, "mix", "some") for o in res["options"]]
     assert scores == sorted(scores)
     assert any("Fastest" in o["badges"] for o in res["options"])
 
@@ -386,3 +437,46 @@ def test_short_walk_only_leg_is_still_routed():
     a, b = KL_SENTRAL, (3.1370, 101.6890)
     res, svc = run(o=a, d=b)
     assert ("foot", a, b) in svc.route_calls
+
+
+# ---- route choice: walking, feeders, hybrids ----
+UM = (3.1257602, 101.6558796)
+KLCC = (3.1579, 101.7123)
+
+
+def test_no_long_walk_to_a_station():
+    for walk in ("little", "some", "lots"):
+        res, _ = run(prefs(walk=walk), o=UM, d=KLCC)
+        cap = engine.ACCESS_WALK_KM[walk] * engine.ACCESS_ROUTED_SLACK
+        for op in res["options"]:
+            if len(op["legs"]) > 1:
+                assert all(l["km"] <= cap for l in op["legs"] if l["mode"] == "walk"), op["name"]
+
+
+def test_grab_to_station_only_where_no_station_is_walkable():
+    # KL Sentral and Pavilion both have a station on the doorstep: no Grab/Bolt feeders
+    res, _ = run()
+    for op in res["options"]:
+        modes = [l["mode"] for l in op["legs"]]
+        assert not ("ehail" in modes and "train" in modes), op["name"]
+    # UM has no station within walking reach, so the train is reached by Grab/Bolt
+    res, _ = run(o=UM, d=KLCC)
+    assert any([l["mode"] for l in op["legs"]][:2] == ["ehail", "train"] for op in res["options"])
+
+
+def test_pointless_hybrid_dropped():
+    direct = {**opt(20, [10, 16]), "legs": [{"mode": "ehail"}]}
+    hybrid = {**opt(30, [9, 15]), "legs": [{"mode": "ehail"}, {"mode": "train"}]}
+    useful = {**opt(30, [4, 6]), "legs": [{"mode": "ehail"}, {"mode": "train"}]}
+    assert engine._drop_pointless_hybrids([direct, hybrid, useful]) == [direct, useful]
+
+
+def test_one_option_per_name():
+    a, b, c = opt(10, [1, 1], name="Train + Walk"), opt(12, [1, 1], name="Train + Walk"), opt(5, [9, 9], name="Grab/Bolt")
+    assert engine._one_per_name([a, b, c]) == [a, c]
+
+
+def test_walking_preference_reorders_options():
+    little, _ = run(prefs(walk="little", priority="mix"))
+    lots, _ = run(prefs(walk="lots", priority="mix"))
+    assert little["options"][0]["walk_km"] <= lots["options"][0]["walk_km"]

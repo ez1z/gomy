@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries, busLine, walkTarget,
+import { stationName, price, distance, stripParts, walkCoverSplit, coverSplitText, STRIP_TEAL, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries, busLine, walkTarget,
   clockLabel, departLabel, hazardLabel, hazardBadges, hazardList, klLocalIso, departOptions, departBounds, resolveDepart, departKey, departError,
   DEPART_CHOICES, MSG_DEPART_PAST, MSG_DEPART_FAR } from "./format.js";
 
@@ -90,6 +90,35 @@ describe("stripParts", () => {
     expect(stripParts({})).toEqual([]);
     const p = stripParts({ legs: [{ mode: "walk", min: 0 }, { mode: "walk", min: 0 }] });
     expect(p[0].share).toBeCloseTo(0.5);
+  });
+  it("splits a walk into covered and open-air parts", () => {
+    const p = stripParts({ legs: [{ mode: "walk", min: 12, covered_share: 0.25 }, { mode: "ehail", min: 12 }] });
+    expect(p).toHaveLength(3);
+    expect(p[0]).toMatchObject({ mode: "walk", covered: true, color: STRIP_TEAL, min: 3 });
+    expect(p[0].share).toBeCloseTo(0.125);
+    expect(p[1]).toMatchObject({ mode: "walk", color: STRIP_BLUE, min: 9 });
+    expect(p[1].covered).toBeUndefined();
+    expect(p.reduce((s, x) => s + x.share, 0)).toBeCloseTo(1);
+    expect(stripParts({ legs: [{ mode: "walk", min: 5, covered_share: 1 }] })).toHaveLength(1);
+  });
+});
+
+describe("walk cover split", () => {
+  it("adds up covered and open minutes across walk legs", () => {
+    const o = { legs: [
+      { mode: "walk", min: 6, covered_share: 0.5 },
+      { mode: "train", min: 10 },
+      { mode: "walk", min: 5, covered_share: 0 },
+    ] };
+    expect(walkCoverSplit(o)).toEqual({ covered: 3, open: 8, recorded: true });
+    expect(coverSplitText(o)).toBe("3 min under cover \u00b7 8 min open-air");
+  });
+  it("words the edge cases", () => {
+    expect(coverSplitText({ legs: [{ mode: "ehail", min: 10 }] })).toBe("");
+    expect(coverSplitText({ legs: [{ mode: "walk", min: 7 }] })).toBe("7 min walking \u00b7 no cover recorded");
+    expect(coverSplitText({ legs: [{ mode: "walk", min: 7, covered_share: 0 }] })).toBe("7 min open-air walking");
+    expect(coverSplitText({ legs: [{ mode: "walk", min: 7, covered_share: 1 }] })).toBe("7 min walking, all under cover");
+    expect(walkCoverSplit(null)).toEqual({ covered: 0, open: 0, recorded: false });
   });
 });
 

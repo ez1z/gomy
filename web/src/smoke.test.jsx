@@ -3,6 +3,7 @@ import { renderToString } from "react-dom/server";
 import Preferences from "./Preferences.jsx";
 import PlaceField from "./PlaceField.jsx";
 import RainCard from "./RainCard.jsx";
+import Options from "./Options.jsx";
 
 const H0 = Math.floor(Date.now() / 3600000) * 3600;
 const rows = [0, 20, 70, 90, 40, 10, 0, 0, 0, 0].map((p, i) => ({ t: H0 + i * 3600, prob: p, precip: p >= 60 ? 1 : 0, code: p >= 90 ? 95 : 1, feels: 30 }));
@@ -27,5 +28,17 @@ describe("screens render", () => {
   });
   it("renders nothing without data", () => {
     expect(renderToString(<RainCard rows={[]} depart={iso(H0)} />)).toBe("");
+  });
+  it("marks each option that breaks the settings", () => {
+    const plan = { status: "done", result: {
+      depart: iso(H0), depart_is_now: true, notices: ["Nothing fits your settings, so these are the closest ways. Each one says what it breaks."],
+      options: [{ name: "Grab/Bolt", minutes: 38, cost: [21, 36], walk_km: 0, covered_km: 0, open_km: 0, over_limit: true,
+        breaks: ["Uses Grab/Bolt, which you turned off"], badges: [], why: null, hazards: [], arrive: iso(H0 + 2280),
+        legs: [{ mode: "ehail", min: 38, km: 15, rm: [21, 36], path: [] }] }],
+    } };
+    const html = renderToString(<Options plan={plan} selected={-1} onSelect={() => {}} priority="mix" share={{ status: "idle" }} onShare={() => {}} />);
+    expect(html).toContain("Uses Grab/Bolt, which you turned off");
+    expect(html).toContain("Nothing fits your settings");
+    expect(html).not.toContain("More walking than you chose");
   });
 });

@@ -68,6 +68,7 @@ MAX_ACCESS_KM = 1.0          # straight-line walk to or from a bus stop
 MAX_STOPS_EACH_END = 30
 MAX_WAIT_MIN = 45            # a longer wait is not offered as a bus option
 MIN_RIDE_STOPS = 1
+NEXT_BUSES = 4               # departures listed per ride (first catchable one is used)
 BOARD_SLACK_MIN = 2          # spare minutes at the stop, as walks are only estimated here
 FARE_ESTIMATE = (1.0, 3.0)   # RM, shown as an estimate when the feed has no fares
 GRID = 0.01                  # degrees, stop index cell
@@ -315,6 +316,7 @@ _status = {}            # feed id -> "loading" | "ready" | "failed" | "unavailab
 _lock = threading.Lock()
 _clock = time.monotonic
 _sleep = time.sleep
+READY_WAIT_S = 8.0
 RETRY_BASE_S = 60
 RETRY_MAX_S = 3600
 RETRY_FACTOR = 2
@@ -414,6 +416,15 @@ def area_state(points):
     return "ready"
 
 
+def wait_ready(points, timeout_s=READY_WAIT_S):
+    """Wait (up to timeout_s) while a feed for these points is still loading, so a plan
+    made just after a cold start still shows buses."""
+    feeds_for(points)  # starts any load not yet running
+    end = _clock() + timeout_s
+    while area_state(points) == "loading" and _clock() < end:
+        time.sleep(0.25)
+
+
 def status():
     with _lock:
         return {fid: _status.get(fid, "not loaded") for fid in FEEDS}
@@ -475,6 +486,13 @@ def rides(origin, dest, depart_ts, max_access_km=MAX_ACCESS_KM, limit=3, feeds=N
                 wait = (dep - at_stop) / 60
                 if wait > MAX_WAIT_MIN:
                     continue
+                # the next few buses too, in case the walk to the stop runs long
+                board_options = [int(dep)]
+                while len(board_options) < NEXT_BUSES:
+                    nxt = _next_departure(pat, pos, feed, board_options[-1] + 60)
+                    if nxt is None or (nxt - at_stop) / 60 > MAX_WAIT_MIN:
+                        break
+                    board_options.append(int(nxt))
                 ride = pat["offsets"][j] - pat["offsets"][pos]
                 total = walk_o + wait + ride + walk_d
                 key = (feed.id, pat["route"])
@@ -491,7 +509,8 @@ def rides(origin, dest, depart_ts, max_access_km=MAX_ACCESS_KM, limit=3, feeds=N
                     "from": [stops[0][2], stops[0][3]], "to": [stops[-1][2], stops[-1][3]],
                     "path": [[s[2], s[3]] for s in stops],
                     "n_stops": len(stops) - 1,
-                    "board_ts": int(dep), "wait_min": wait, "ride_min": ride,
+                    "board_ts": int(dep), "board_options": board_options,
+                    "wait_min": wait, "ride_min": ride,
                     "fare": fare, "fare_estimated": estimated,
                 }
     out = sorted(best.values(), key=lambda r: r["total"])
