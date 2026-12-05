@@ -2,10 +2,13 @@ services:
   - type: web
     name: gomy
     runtime: python
+    plan: free
     rootDir: gomy
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.2"
       - key: GOMY_ADMIN_TOKEN
         generateValue: true
       - key: GOMY_PROXY_HOPS
