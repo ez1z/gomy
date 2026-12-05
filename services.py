@@ -564,13 +564,27 @@ def set_covered_points(points):
 
 
 def _grid():
-    if _covered_grid is None:
-        with _covered_lock:
-            loaded = _covered_grid is not None
-        if not loaded:
-            points = json.loads(COVERED_PATH.read_text(encoding="utf-8"))
-            set_covered_points(points)
-    return _covered_grid
+    global _covered_grid
+    with _covered_lock:
+        if _covered_grid is None:
+            try:
+                points = json.loads(COVERED_PATH.read_text(encoding="utf-8"))
+                if not isinstance(points, list):
+                    raise ValueError("covered points must be a list")
+                grid = {}
+                for point in points:
+                    if not isinstance(point, (list, tuple)) or len(point) != 2:
+                        raise ValueError("covered point must contain latitude and longitude")
+                    lat, lon = point
+                    if (isinstance(lat, bool) or isinstance(lon, bool)
+                            or not isinstance(lat, (int, float)) or not isinstance(lon, (int, float))
+                            or not -90 <= lat <= 90 or not -180 <= lon <= 180):
+                        raise ValueError("covered coordinates must be valid latitude/longitude numbers")
+                    grid.setdefault(_cell(lat, lon), []).append((lat, lon))
+                _covered_grid = grid
+            except (OSError, ValueError, TypeError):
+                _covered_grid = {}
+        return _covered_grid
 
 
 def covered_near(lat, lon):

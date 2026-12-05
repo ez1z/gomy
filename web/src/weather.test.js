@@ -76,9 +76,10 @@ describe("rainAdvice", () => {
 });
 
 describe("wetWalkMinutes", () => {
+  const iso = (t) => new Date(t * 1000).toISOString();
+
   it("counts open walking during wet hours", () => {
     const r = rows([80, 0]);
-    const iso = (t) => new Date(t * 1000).toISOString();
     const option = {
       legs: [
         { mode: "walk", min: 10, covered_share: 0.5, start: iso(H0), end: iso(H0 + 600) },
@@ -87,6 +88,26 @@ describe("wetWalkMinutes", () => {
       ],
     };
     expect(wetWalkMinutes(option, r)).toBe(5);
+  });
+
+  it("counts only the partial overlap with a wet hour", () => {
+    const option = { legs: [{ mode: "walk", start: iso(H0 + 1800), end: iso(H0 + 4500) }] };
+    expect(wetWalkMinutes(option, rows([80, 0]))).toBe(30);
+  });
+
+  it("applies covered share to the wet overlap only", () => {
+    const option = { legs: [{ mode: "walk", covered_share: 0.5, start: iso(H0 + 1800), end: iso(H0 + 4500) }] };
+    expect(wetWalkMinutes(option, rows([80, 0]))).toBe(15);
+  });
+
+  it("counts the full duration across consecutive wet hours", () => {
+    const option = { legs: [{ mode: "walk", start: iso(H0), end: iso(H0 + 90 * 60) }] };
+    expect(wetWalkMinutes(option, rows([80, 80]))).toBe(90);
+  });
+
+  it("counts a wet hour when a leg starts at its boundary", () => {
+    const option = { legs: [{ mode: "walk", start: iso(H0 + 3600), end: iso(H0 + 3600 + 600) }] };
+    expect(wetWalkMinutes(option, rows([0, 80]))).toBe(10);
   });
 });
 

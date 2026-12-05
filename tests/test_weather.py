@@ -472,7 +472,7 @@ def test_fixtures_end_to_end(monkeypatch):
     services.clear_caches()
     try:
         res = engine.plan(*KL_SENTRAL, *NEAR,
-                          prefs(**WALK_ONLY, depart=datetime(2026, 12, 5, 17, 55)),
+                          prefs(**WALK_ONLY, depart=datetime(2026, 12, 5, 17, 55), bus=False),
                           services=services)
     finally:
         services.clear_caches()

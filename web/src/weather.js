@@ -161,6 +161,18 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
   return { level: trip.level, title: `${word} likely ${at} (${trip.prob}%)`, tip, betterDepart: better };
 }
 
+// Minutes of wet overlap for a time interval [s, e).
+function wetMinutes(rows, s, e) {
+  let mins = 0;
+  for (const r of rows) {
+    const h = r.t, hEnd = r.t + 3600;
+    if (hEnd <= s || h >= e) continue;
+    if (!isWet(rainLevel(r))) continue;
+    mins += (Math.min(e, hEnd) - Math.max(s, h)) / 60;
+  }
+  return mins;
+}
+
 // Minutes of open-air walking in wet hours for one option, from its legs' start/end times.
 export function wetWalkMinutes(option, rows) {
   let mins = 0;
@@ -168,8 +180,8 @@ export function wetWalkMinutes(option, rows) {
     if (leg.mode !== "walk" || !leg.start) continue;
     const s = Date.parse(leg.start) / 1000;
     const e = leg.end ? Date.parse(leg.end) / 1000 : s + (leg.min || 0) * 60;
-    if (!Number.isFinite(s)) continue;
-    if (isWet(windowRain(rows, s, e).level)) mins += (leg.min || 0) * (1 - (leg.covered_share || 0));
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) continue;
+    mins += wetMinutes(rows, s, e) * (1 - (leg.covered_share || 0));
   }
   return Math.round(mins);
 }

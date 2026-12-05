@@ -270,6 +270,20 @@ def test_covered_lazy_load_from_file(monkeypatch, tmp_path):
     services.set_covered_points(None)
 
 
+@pytest.mark.parametrize("contents", [None, "{not json", "[1,2,3]", '{"a":1}'])
+def test_covered_invalid_file_gracefully_degrades(monkeypatch, tmp_path, contents):
+    path = tmp_path / "covered.json"
+    if contents is not None:
+        path.write_text(contents)
+    monkeypatch.setattr(services, "COVERED_PATH", path)
+    services.set_covered_points(None)
+    try:
+        assert services.covered_near(3.1, 101.7) is False
+        assert services.measure_cover([[3.1, 101.7], [3.1, 101.71]]) == (0.0, [])
+    finally:
+        services.set_covered_points(None)
+
+
 # ---- http_get_json + rate limit ----
 
 class FakeResp:

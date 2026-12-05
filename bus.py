@@ -313,6 +313,17 @@ def load_feed(source, feed_id="feed", operator="Bus"):
 _feeds = {}             # feed id -> Feed
 _status = {}            # feed id -> "loading" | "ready" | "failed" | "unavailable"
 _lock = threading.Lock()
+_clock = time.monotonic
+_sleep = time.sleep
+RETRY_BASE_S = 60
+RETRY_MAX_S = 3600
+RETRY_FACTOR = 2
+_failures = {}           # feed id -> consecutive failure count
+_next_retry = {}         # feed id -> monotonic retry deadline
+
+
+def _retry_delay(n):
+    return min(RETRY_MAX_S, RETRY_BASE_S * RETRY_FACTOR ** (n - 1))
 
 
 def _download(feed_id):
@@ -338,17 +349,26 @@ def _download(feed_id):
 def load(feed_id):
     """Download (or reuse the cached copy) and parse one feed. Safe to call twice."""
     with _lock:
-        if _status.get(feed_id) in ("loading", "ready"):
+        status = _status.get(feed_id)
+        if status in ("loading", "ready"):
+            return
+        if status == "failed" and _next_retry.get(feed_id, 0) > _clock():
             return
         _status[feed_id] = "loading"
     try:
         feed = load_feed(_download(feed_id), feed_id, FEEDS[feed_id]["operator"])
-        with _lock:
-            _feeds[feed_id] = feed
-            _status[feed_id] = "ready"
     except Exception:
         with _lock:
             _status[feed_id] = "failed"
+            failures = _failures.get(feed_id, 0) + 1
+            _failures[feed_id] = failures
+            _next_retry[feed_id] = _clock() + _retry_delay(failures)
+        return
+    with _lock:
+        _feeds[feed_id] = feed
+        _status[feed_id] = "ready"
+        _failures.pop(feed_id, None)
+        _next_retry.pop(feed_id, None)
 
 
 def start_background_load(ids=PRELOAD):
@@ -369,7 +389,7 @@ def feeds_for(points):
             feed, st = _feeds.get(fid), _status.get(fid)
         if feed is not None:
             ready.append(feed)
-        elif st not in ("loading", "failed"):
+        elif st != "loading" and (st != "failed" or _next_retry.get(fid, 0) <= _clock()):
             missing.append(fid)
     if missing:
         start_background_load(missing)

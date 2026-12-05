@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import io
 import uuid
 
@@ -62,6 +64,51 @@ def test_raw_ip_never_stored():
     with store._lock:
         rows = store._conn.execute("SELECT ip_hash FROM reports").fetchall()
     assert "203.0.113.7" not in rows[0][0] and len(rows[0][0]) == 64
+
+
+def test_ip_hash_is_stable_across_reopen(tmp_path, monkeypatch):
+    monkeypatch.delenv("GOMY_IP_KEY", raising=False)
+    db_path = tmp_path / "stable.db"
+    store.init(db_path, tmp_path / "uploads")
+    before = store.ip_hash("203.0.113.7")
+    store.close()
+    store.init(db_path, tmp_path / "uploads")
+    assert store.ip_hash("203.0.113.7") == before
+
+
+def test_ip_hash_uses_configured_key(monkeypatch):
+    key_hex = "ab" * 32
+    monkeypatch.setenv("GOMY_IP_KEY", key_hex)
+    store.init()
+    expected = hmac.new(bytes.fromhex(key_hex), b"203.0.113.7", hashlib.sha256).hexdigest()
+    assert store.ip_hash("203.0.113.7") == expected
+
+
+def test_generated_ip_key_persists_in_meta_and_is_reused(tmp_path, monkeypatch):
+    monkeypatch.delenv("GOMY_IP_KEY", raising=False)
+    db_path = tmp_path / "generated.db"
+    store.init(db_path, tmp_path / "uploads")
+    hashed = store.ip_hash("203.0.113.7")
+    with store._lock:
+        key_hex = store._conn.execute("SELECT v FROM meta WHERE k = 'ip_key'").fetchone()[0]
+    assert len(bytes.fromhex(key_hex)) == 32
+    store.close()
+    store.init(db_path, tmp_path / "uploads")
+    assert store.ip_hash("203.0.113.7") == hashed
+
+
+def test_ip_hash_is_64_hex_and_excludes_raw_ip():
+    raw_ip = "198.51.100.42"
+    result = store.ip_hash(raw_ip)
+    assert len(result) == 64
+    int(result, 16)
+    assert raw_ip not in result
+
+
+def test_invalid_configured_ip_key_fails_during_init(monkeypatch):
+    monkeypatch.setenv("GOMY_IP_KEY", "bad-key")
+    with pytest.raises(RuntimeError, match="GOMY_IP_KEY"):
+        store.init()
 
 
 def test_decompression_bomb_rejected():
