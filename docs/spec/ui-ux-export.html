@@ -1,0 +1,2850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gomy UI/UX Layout Export</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,500;9..40,600;9..40,700&family=Overpass:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+<style>
+﻿/* ===========================================
+   GOMY â€” UI Prototype Styles
+   Based on Gomy UI Architecture (5 Dec 2026)
+   =========================================== */
+:root {
+  /* Architecture colours */
+  --ink: #13213C;
+  --mist: #EEF3F1;
+  --surface: #FFFFFF;
+  --border: #CFDAD6;
+  --teal: #0B6E61;
+  --teal-soft: #E7F3F0;
+  --teal-mid: #BFE0D8;
+  --covered: #2BB3A0;
+  --blue: #1D4ED8;
+  --blue-soft: #EBF1FF;
+  --secondary: #52605E;
+  --muted: #6A7A77;
+  --badge-bg: #D7EFE9;
+  --badge-text: #08544A;
+  --warn-bg: #FFF4D6;
+  --warn-edge: #B7791F;
+  --warn-text: #7A4F0B;
+
+  /* Rail line colours */
+  --line-ampang: #E57200;
+  --line-kelana: #D50032;
+  --line-sri-petaling: #76232F;
+  --line-kajang: #047940;
+  --line-putrajaya: #FFCD00;
+  --line-monorail: #84BD00;
+  --line-brt: #115740;
+  --line-shah-alam: #FF00FF;
+
+  --shadow-sm: 0 1px 2px rgba(19,33,60,0.04), 0 2px 6px rgba(19,33,60,0.03);
+  --shadow: 0 6px 16px rgba(19,33,60,0.08), 0 1px 3px rgba(19,33,60,0.04);
+  --shadow-lg: 0 16px 40px rgba(19,33,60,0.12), 0 4px 10px rgba(19,33,60,0.06);
+
+  --radius-card: 12px;
+  --radius-field: 8px;
+  --radius-btn: 10px;
+  --radius-pill: 999px;
+  --transition: 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: 'Overpass', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: #E8EFEC;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+input { font: inherit; color: inherit; margin: 0; }
+p, h1, h2, h3, h4, h5, h6 { margin: 0; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+img, svg { display: block; }
+
+/* ===========================================
+   Background
+   =========================================== */
+.page-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 900px 700px at 8% 12%, #D8E9E3 0%, transparent 70%),
+    radial-gradient(ellipse 700px 600px at 88% 78%, #E8EBDD 0%, transparent 70%),
+    linear-gradient(180deg, #EDF3F1 0%, #E6ECE9 100%);
+}
+.bg-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(2px);
+}
+.bg-orb-a {
+  width: 420px; height: 420px;
+  top: 40px; left: -40px;
+  background: radial-gradient(circle at 35% 35%, #CFE2D9, #DEEBE6 60%, transparent 72%);
+  opacity: 0.75;
+}
+.bg-orb-b {
+  width: 320px; height: 320px;
+  bottom: 60px; right: 12%;
+  background: radial-gradient(circle at 35% 35%, #ECEAD8, #F0EEE2 60%, transparent 72%);
+  opacity: 0.7;
+}
+.bg-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(19,33,60,0.012) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(19,33,60,0.012) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 70% 70% at 50% 40%, black 0%, transparent 100%);
+}
+
+/* ===========================================
+   Showcase layout
+   =========================================== */
+.showcase {
+  position: relative;
+  z-index: 1;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 36px 40px 48px;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
+  gap: 52px;
+  align-items: center;
+}
+
+/* ===========================================
+   Brief (left column)
+   =========================================== */
+.brief {
+  padding: 16px 0;
+  max-width: 500px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 34px;
+}
+.brand-mark {
+  width: 48px;
+  height: 48px;
+  background: #fff;
+  border: 1px solid #D5E2DC;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+}
+.brand-wordmark { display: flex; flex-direction: column; gap: 1px; }
+.brand-name {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.brand-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5E7A73;
+  letter-spacing: 0.02em;
+}
+
+.eyebrow {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--teal);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.eyebrow::before {
+  content: '';
+  width: 28px;
+  height: 2px;
+  background: #7FC7B8;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.hero-title {
+  font-size: 52px;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+  color: #18263D;
+  margin-bottom: 22px;
+  text-wrap: balance;
+}
+.hero-highlight {
+  color: var(--teal);
+  position: relative;
+}
+.hero-lead {
+  font-size: 18px;
+  line-height: 1.75;
+  color: #526260;
+  max-width: 450px;
+  margin-bottom: 24px;
+}
+.hero-lead em { color: #2E4542; font-style: italic; }
+
+.feature-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 34px;
+}
+.feature-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(255,255,255,0.75);
+  border: 1px solid #D9E5E1;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3E5451;
+  backdrop-filter: blur(4px);
+}
+.feature-pill-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot-teal { background: #2BA88E; box-shadow: 0 0 0 3px rgba(43,168,142,0.14); }
+.dot-blue { background: #4A7FE8; box-shadow: 0 0 0 3px rgba(74,127,232,0.14); }
+.dot-amber { background: #E2A23A; box-shadow: 0 0 0 3px rgba(226,162,58,0.14); }
+
+.principles {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-bottom: 32px;
+}
+.principle { display: flex; gap: 14px; align-items: flex-start; }
+.principle-icon {
+  width: 42px; height: 42px;
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.pi-teal { background: #E6F3EF; color: #1E7F70; }
+.pi-blue { background: #EAF0FA; color: #3E6FB8; }
+.pi-ink { background: #ECEFF3; color: #3E526F; }
+.principle-title { font-size: 15px; font-weight: 700; color: #1E3045; margin-bottom: 3px; }
+.principle-text { font-size: 14px; line-height: 1.7; color: #657674; max-width: 360px; }
+
+.brief-card {
+  background: rgba(255,255,255,0.72);
+  border: 1px solid #D8E5E0;
+  border-radius: 16px;
+  padding: 20px 20px;
+  backdrop-filter: blur(6px);
+}
+.brief-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.brief-card-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5A6A67;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.status-built { background: #DCEFEB; color: #1C6F60; }
+.brief-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.brief-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.65; color: #556766; }
+.brief-check {
+  width: 18px; height: 18px;
+  background: #E3F1EC; color: #2A8A74;
+  border-radius: 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 800; flex-shrink: 0; margin-top: 1px;
+}
+.brief-note { font-size: 12px; line-height: 1.7; color: #70807D; padding-top: 12px; border-top: 1px solid #E1EAE7; }
+
+/* ===========================================
+   Stage / Phone
+   =========================================== */
+.stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: 8px 0;
+}
+.phone {
+  width: 390px;
+  height: 800px;
+  background: var(--mist);
+  border-radius: 48px;
+  border: 1px solid #C9D8D3;
+  box-shadow:
+    0 0 0 1px rgba(255,255,255,0.85),
+    0 20px 50px rgba(19, 33, 60, 0.14),
+    0 6px 16px rgba(19, 33, 60, 0.06),
+    0 44px 90px rgba(19, 33, 60, 0.1);
+  position: relative;
+  overflow: hidden;
+  transform: translateZ(0);
+  flex-shrink: 0;
+}
+.phone-notch {
+  position: absolute;
+  top: 10px; left: 50%; transform: translateX(-50%);
+  width: 126px; height: 36px;
+  background: #17283E;
+  border-radius: 20px;
+  z-index: 100;
+  display: flex; align-items: center; justify-content: flex-end;
+  padding-right: 14px;
+}
+.notch-speaker {
+  width: 10px; height: 10px;
+  background: #2A3E54; border-radius: 50%;
+  box-shadow: inset 0 0 0 2px #3A5068;
+}
+
+.status-bar {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 54px;
+  padding: 16px 28px 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  z-index: 90;
+  color: #1E3042;
+  pointer-events: none;
+}
+.status-time {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  padding-left: 6px;
+}
+.status-icons { display: flex; align-items: center; gap: 6px; padding-top: 2px; }
+
+/* ===========================================
+   Screens
+   =========================================== */
+.screen {
+  position: absolute;
+  inset: 0;
+  background: var(--mist);
+  display: none;
+  flex-direction: column;
+}
+.screen-active { display: flex; }
+.screen-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 64px 22px 28px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.screen-scroll::-webkit-scrollbar { display: none; }
+
+/* ===========================================
+   Preferences screen
+   =========================================== */
+.prefs-scroll {
+  background: linear-gradient(180deg, #F6FAF8 0%, var(--mist) 180px);
+}
+.prefs-top {
+  padding: 8px 2px 24px;
+}
+.prefs-top-icon {
+  width: 46px; height: 46px;
+  background: #E8F3EF;
+  border: 1px solid #CFE2DA;
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 18px;
+}
+.prefs-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--teal);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 8px;
+}
+.prefs-title {
+  font-size: 30px;
+  line-height: 1.15;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.02em;
+  margin-bottom: 10px;
+  max-width: 300px;
+}
+.prefs-sub {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--secondary);
+}
+
+.pref-group {
+  padding: 18px 0;
+  border-top: 1px solid #DCE7E3;
+}
+.pref-group-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+.pref-group-num {
+  width: 24px; height: 24px;
+  background: #EDF2F0;
+  border: 1px solid #D8E4E0;
+  color: #607270;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.pref-group-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1D2F44;
+  margin-bottom: 3px;
+  line-height: 1.25;
+}
+.pref-group-hint {
+  font-size: 14px;
+  line-height: 1.65;
+  color: #647573;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 16px;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
+  border: 1px solid #C9D8D3;
+  background: #FBFCFC;
+  color: #425654;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: all var(--transition);
+  white-space: nowrap;
+}
+.chip:hover {
+  border-color: #AFCAC0;
+  background: #F4F9F7;
+}
+.chip:focus-visible,
+.small-btn:focus-visible,
+.btn-primary:focus-visible,
+.demo-chip:focus-visible,
+.pref-summary-btn:focus-visible,
+.map-back-btn:focus-visible,
+.option-card:focus-visible,
+.proto-tab:focus-visible,
+.toggle-input:focus-visible + .toggle-track {
+  outline: 2px solid #7FB5F0;
+  outline-offset: 2px;
+}
+.chip-on {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(11, 110, 97, 0.18);
+}
+.chip-on:hover {
+  background: #0A6257;
+  border-color: #0A6257;
+}
+.chip-check { flex-shrink: 0; }
+.chip:not(.chip-on) .chip-check { display: none; }
+
+.prefs-footer {
+  padding: 24px 0 8px;
+}
+.btn-primary {
+  width: 100%;
+  min-height: 52px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 24px;
+  background: var(--ink);
+  color: #FFFFFF;
+  border: none;
+  border-radius: var(--radius-btn);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  box-shadow: 0 4px 12px rgba(19, 33, 60, 0.22);
+  transition: all var(--transition);
+}
+.btn-primary:hover {
+  background: #1B2F50;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(19, 33, 60, 0.26);
+}
+.btn-primary:active { transform: translateY(0); }
+.btn-primary svg { flex-shrink: 0; }
+
+.prefs-footer-note {
+  margin-top: 14px;
+  font-size: 13px;
+  color: #6A7A77;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.6;
+}
+.prefs-footer-note svg { flex-shrink: 0; margin-top: 2px; color: #7A8A87; }
+
+/* ===========================================
+   Map area (shared by Home + Results)
+   =========================================== */
+.map-area {
+  position: relative;
+  height: 320px;
+  flex-shrink: 0;
+  background: #E8EFEC;
+  overflow: hidden;
+  border-bottom: 1px solid #D2DDD8;
+}
+.map-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.map-topbar {
+  position: absolute;
+  top: 54px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 10;
+  pointer-events: none;
+}
+.map-topbar > * { pointer-events: auto; }
+
+.map-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: rgba(255,255,255,0.94);
+  border: 1px solid #D7E3DE;
+  border-radius: 12px;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  backdrop-filter: blur(6px);
+}
+.map-brand-dot {
+  width: 8px; height: 8px;
+  background: var(--teal);
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(11,110,97,0.12);
+}
+.map-brand-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+
+.pref-summary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 9px 14px;
+  background: rgba(255,255,255,0.94);
+  border: 1px solid #D7E3DE;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2F444F;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  backdrop-filter: blur(6px);
+  transition: all var(--transition);
+  white-space: nowrap;
+}
+.pref-summary-btn:hover {
+  background: #FFFFFF;
+  border-color: #BFD4CB;
+}
+.pref-summary-sep { color: #9AAAA6; }
+.pref-summary-change { color: var(--teal); font-weight: 600; }
+.pref-summary-btn-compact {
+  width: 40px; min-width: 40px; padding: 0; justify-content: center;
+}
+
+.map-attribution {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 7px;
+  background: rgba(255,255,255,0.78);
+  border-radius: 4px;
+  font-size: 9px;
+  color: #5E706D;
+  z-index: 5;
+  letter-spacing: 0.01em;
+}
+.map-locate-fab {
+  position: absolute;
+  right: 14px;
+  bottom: 34px;
+  width: 40px; height: 40px;
+  background: rgba(255,255,255,0.95);
+  border: 1px solid #D7E3DE;
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  color: #445856;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  z-index: 5;
+}
+
+.map-back-btn {
+  width: 40px; height: 40px;
+  background: rgba(255,255,255,0.95);
+  border: 1px solid #D7E3DE;
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  color: #2F444F;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  backdrop-filter: blur(6px);
+  flex-shrink: 0;
+}
+.map-back-btn:hover { background: #fff; }
+
+.map-trip-pill {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(255,255,255,0.95);
+  border: 1px solid #D7E3DE;
+  border-radius: 12px;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  backdrop-filter: blur(6px);
+}
+.map-trip-pill-dot {
+  width: 7px; height: 7px;
+  background: var(--teal);
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgba(11,110,97,0.12);
+}
+.map-trip-pill-text {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2C3F4D;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-trip-arrow { color: #7A8A87; margin: 0 2px; }
+
+/* ===========================================
+   Panel (bottom sheet area)
+   =========================================== */
+.panel {
+  flex: 1;
+  min-height: 0;
+  background: var(--surface);
+  border-top-left-radius: 22px;
+  border-top-right-radius: 22px;
+  margin-top: -14px;
+  position: relative;
+  z-index: 20;
+  box-shadow: 0 -4px 16px rgba(19,33,60,0.06);
+  display: flex;
+  flex-direction: column;
+}
+.panel-handle {
+  width: 40px; height: 4px;
+  background: #D3DEDA;
+  border-radius: 4px;
+  margin: 10px auto 0;
+  flex-shrink: 0;
+}
+.panel-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 20px 24px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.panel-scroll::-webkit-scrollbar { display: none; }
+
+.panel-head { margin-bottom: 14px; }
+.panel-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+.panel-sub {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--secondary);
+}
+.panel-sub strong { color: #2E454F; font-weight: 700; }
+
+/* ===========================================
+   Rain status
+   =========================================== */
+.rain-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #F3F7F9;
+  border: 1px solid #DCE7EC;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  color: #4E6C81;
+}
+.rain-status-icon { display: flex; align-items: center; flex-shrink: 0; color: #5A85A8; }
+.rain-status-text { font-size: 13px; font-weight: 600; color: #4A657A; flex: 1; }
+.rain-status-badge {
+  padding: 4px 8px;
+  background: #FEF3D6;
+  color: #8A5A10;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.rain-status.is-raining {
+  background: #EEF4FB;
+  border-color: #D3E2F2;
+}
+.rain-status.is-raining .rain-status-icon { color: #3E78BF; }
+.rain-status.is-raining .rain-status-text { color: #2F5F96; }
+.rain-status-inline { margin-bottom: 10px; }
+
+/* ===========================================
+   Place fields
+   =========================================== */
+.place-fields {
+  background: #F7FAF9;
+  border: 1px solid #DCE7E3;
+  border-radius: 14px;
+  padding: 14px 14px;
+  margin-bottom: 10px;
+}
+.place-field { display: block; }
+.place-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #5A6A67;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.place-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.place-dot-start {
+  background: #FFFFFF;
+  border: 2.5px solid var(--ink);
+  box-shadow: 0 0 0 2px #E6EBEA;
+}
+.place-dot-end {
+  background: var(--ink);
+  box-shadow: 0 0 0 3px #E6EBEA;
+}
+.place-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.place-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: #FFFFFF;
+  border: 1px solid #CCD9D5;
+  border-radius: var(--radius-field);
+  font-size: 16px;
+  font-weight: 600;
+  color: #18263D;
+  outline: none;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.place-input::placeholder { color: #8A9A96; font-weight: 400; }
+.place-input:focus {
+  border-color: #8ABEB1;
+  box-shadow: 0 0 0 3px rgba(11, 110, 97, 0.08);
+}
+.place-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.small-btn {
+  min-height: 36px;
+  padding: 8px 12px;
+  background: #FFFFFF;
+  border: 1px solid #CCD9D5;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #3E545F;
+  white-space: nowrap;
+  transition: all var(--transition);
+}
+.small-btn:hover {
+  background: #F5F9F8;
+  border-color: #AFC7BE;
+  color: #1F4D5F;
+}
+.small-btn-icon {
+  width: 38px;
+  min-width: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.small-btn-on {
+  background: #E8F3EF;
+  border-color: #9FCDBF;
+  color: #1C6F60;
+}
+
+.place-divider {
+  padding: 6px 0 6px 4px;
+}
+.place-divider-line {
+  width: 2px; height: 16px;
+  background: repeating-linear-gradient(to bottom, #BFCFCC 0 3px, transparent 3px 6px);
+  border-radius: 2px;
+  margin-left: 3px;
+}
+
+.field-hint {
+  min-height: 1.2em;
+  font-size: 13px;
+  color: var(--teal);
+  font-weight: 600;
+  margin: 0 2px 10px;
+  line-height: 1.5;
+}
+.field-hint:empty { min-height: 0; margin-bottom: 4px; }
+
+/* ===========================================
+   Demo trips
+   =========================================== */
+.demo-trips { margin-bottom: 16px; }
+.demo-trips-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #647573;
+  margin-bottom: 10px;
+}
+.demo-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo-chip {
+  min-height: 36px;
+  padding: 8px 13px;
+  background: #F3F7F6;
+  border: 1px solid #D5E2DD;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #4A5E5B;
+  transition: all var(--transition);
+}
+.demo-chip:hover {
+  background: #EDF4F2;
+  border-color: #BFD4CC;
+}
+.demo-chip-active {
+  background: #E7F3EF;
+  border-color: #A9D1C5;
+  color: #1E6E60;
+}
+
+/* ===========================================
+   Demo switch (rain)
+   =========================================== */
+.demo-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-top: 1px solid #E3EAE7;
+  border-bottom: 1px solid #E3EAE7;
+  margin-bottom: 18px;
+}
+.demo-switch-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #24384A;
+  margin-bottom: 3px;
+}
+.demo-switch-sub {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #728280;
+}
+.toggle {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  display: inline-block;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 0; height: 0;
+  pointer-events: none;
+}
+.toggle-track {
+  position: absolute;
+  inset: 0;
+  background: #CBD8D4;
+  border-radius: 999px;
+  transition: all var(--transition);
+  cursor: pointer;
+}
+.toggle-thumb {
+  position: absolute;
+  top: 3px; left: 3px;
+  width: 22px; height: 22px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+  transition: transform var(--transition);
+}
+.toggle-input:checked + .toggle-track { background: #3B9E8A; }
+.toggle-input:checked + .toggle-track .toggle-thumb { transform: translateX(20px); }
+
+.btn-find { margin-top: 4px; }
+.estimate-footnote {
+  margin-top: 14px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #728280;
+  text-align: center;
+}
+
+/* ===========================================
+   Results / option cards
+   =========================================== */
+.panel-results { margin-top: -16px; }
+.panel-scroll-results { padding-top: 12px; }
+.results-head { margin-bottom: 12px; }
+
+.notices { margin-bottom: 14px; }
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.notice-icon { display: flex; align-items: center; flex-shrink: 0; margin-top: 1px; }
+.notice-mobility {
+  background: #F6F8F8;
+  border: 1px solid #DEE7E4;
+  color: #556867;
+}
+.notice-warning {
+  background: var(--warn-bg);
+  border: 1px solid #ECDCA8;
+  color: var(--warn-text);
+}
+
+.option-cards { display: flex; flex-direction: column; gap: 12px; }
+.option-card {
+  background: #FFFFFF;
+  border: 1px solid #D5E2DD;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  transition: all var(--transition);
+  cursor: pointer;
+}
+.option-card:hover {
+  border-color: #B9CEC5;
+  box-shadow: var(--shadow-sm);
+}
+.option-card-selected {
+  border-color: #8EC5B5;
+  box-shadow: 0 0 0 1px #8EC5B5, 0 6px 16px rgba(11, 110, 97, 0.07);
+}
+.option-card-main { padding: 16px 16px 14px; }
+
+.option-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.option-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: #18263D;
+  margin-bottom: 4px;
+  letter-spacing: -0.01em;
+}
+.option-modes {
+  font-size: 13px;
+  color: #637472;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.line-dot {
+  width: 9px; height: 9px;
+  border-radius: 3px;
+  background: var(--line, #047940);
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.option-price { text-align: right; flex-shrink: 0; }
+.option-price-value {
+  font-size: 18px;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.option-price-label {
+  font-size: 11px;
+  color: #7A8A87;
+  font-weight: 600;
+  margin-top: 3px;
+}
+
+.option-metrics {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.option-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 54px;
+}
+.option-time-value {
+  font-size: 28px;
+  font-weight: 800;
+  color: #18263D;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.option-time-unit {
+  font-size: 14px;
+  font-weight: 700;
+  color: #5E6F6C;
+}
+.option-metrics-divider {
+  width: 1px;
+  height: 28px;
+  background: #DEE7E3;
+  flex-shrink: 0;
+}
+.option-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #526361;
+  font-weight: 600;
+}
+.option-metric svg { color: #6A7E79; flex-shrink: 0; }
+.option-metric-cover { color: #2E7A6A; }
+.option-metric-cover svg { color: #3C9A86; }
+.option-metric-muted { color: #70807D; }
+
+/* ===========================================
+   Journey strip (signature element)
+   =========================================== */
+.journey-strip {
+  display: flex;
+  width: 100%;
+  height: 26px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #EDF1EF;
+  margin-bottom: 8px;
+  border: 1px solid #E1EAE7;
+}
+.js-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 4px;
+  position: relative;
+}
+.js-label {
+  font-size: 10px;
+  font-weight: 800;
+  color: rgba(255,255,255,0.95);
+  line-height: 1;
+  text-shadow: 0 1px 1px rgba(0,0,0,0.12);
+  white-space: nowrap;
+}
+.js-walk {
+  background: #DCE9F7;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #7FA7D8 0px,
+    #7FA7D8 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  background-size: 100% 3px;
+  background-position: center;
+  background-repeat: repeat-x;
+}
+.js-walk .js-label {
+  color: #2E5E96;
+  text-shadow: none;
+  background: rgba(220,233,247,0.9);
+  padding: 1px 3px;
+  border-radius: 3px;
+}
+.js-train {
+  background: var(--line, #047940);
+}
+.js-ehail {
+  background: #2C3E52;
+}
+.js-ehail .js-label { color: #F3F6F8; }
+
+.journey-strip-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6A7A77;
+}
+.journey-strip-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-swatch {
+  width: 14px; height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.swatch-walk {
+  background: #D5E5F6;
+  border: 1px solid #AFC9E6;
+  background-image: repeating-linear-gradient(90deg, #6F9FD4 0 3px, transparent 3px 6px);
+  background-size: 100% 2px;
+  background-position: center;
+  background-repeat: repeat-x;
+}
+.swatch-train { background: var(--line, #047940); }
+.swatch-ehail { background: #2C3E52; }
+
+/* Badges */
+.option-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.badge-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid #ECDCA8;
+}
+
+/* ===========================================
+   Steps
+   =========================================== */
+.option-steps {
+  border-top: 1px solid #E3EAE7;
+  padding: 14px 16px 16px;
+  background: #FAFCFB;
+}
+.steps-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.steps-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #24384A;
+}
+.steps-sub {
+  font-size: 12px;
+  color: #7A8A87;
+  font-weight: 600;
+}
+.step-list { display: flex; flex-direction: column; gap: 0; }
+.step-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 0;
+  position: relative;
+}
+.step-row:not(:last-child) {
+  border-bottom: 1px dashed #E1E8E5;
+}
+.step-icon {
+  width: 32px; height: 32px;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.step-icon-walk { background: #EAF2FB; color: #3E73B8; }
+.step-icon-train { background: color-mix(in srgb, var(--line) 12%, white); color: var(--line, #047940); }
+.step-icon-ehail { background: #EEF1F4; color: #3A4D60; }
+.step-body { flex: 1; min-width: 0; padding-top: 1px; }
+.step-action {
+  font-size: 14px;
+  font-weight: 700;
+  color: #203247;
+  margin-bottom: 3px;
+  line-height: 1.35;
+}
+.step-meta {
+  font-size: 13px;
+  color: #647573;
+  line-height: 1.6;
+}
+.step-detail {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #6A7A77;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.line-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  background: color-mix(in srgb, var(--line) 12%, white);
+  color: color-mix(in srgb, var(--line) 80%, black);
+  border: 1px solid color-mix(in srgb, var(--line) 25%, white);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.cover-good { color: #2C7A68; font-weight: 600; }
+
+.results-footnote {
+  margin-top: 16px;
+  padding: 14px 4px 4px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #70807D;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border-top: 1px solid #E3EAE7;
+}
+
+/* ===========================================
+   Prototype controls
+   =========================================== */
+.proto-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px 10px 16px;
+  background: rgba(255,255,255,0.78);
+  border: 1px solid #D5E2DD;
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  backdrop-filter: blur(8px);
+}
+.proto-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #687977;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.proto-tabs { display: flex; gap: 4px; }
+.proto-tab {
+  padding: 9px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #5A6C69;
+  transition: all var(--transition);
+}
+.proto-tab:hover { background: rgba(19,33,60,0.04); color: #2E454F; }
+.proto-tab-active {
+  background: #FFFFFF;
+  color: #1D5F72;
+  box-shadow: 0 1px 3px rgba(19,33,60,0.1), inset 0 0 0 1px #D2E2DD;
+}
+.proto-caption {
+  font-size: 12px;
+  color: #6E7E7B;
+  font-weight: 500;
+}
+
+/* ===========================================
+   Responsive
+   =========================================== */
+@media (max-width: 1280px) {
+  .showcase {
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    gap: 36px;
+    padding: 28px 28px 40px;
+  }
+  .hero-title { font-size: 46px; }
+}
+@media (max-width: 1120px) {
+  .showcase {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 24px 22px 44px;
+    align-items: start;
+  }
+  .brief { max-width: 720px; padding: 8px 0; }
+  .hero-lead { max-width: 600px; }
+  .principles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+  .principle { flex-direction: column; gap: 10px; }
+  .principle-text { max-width: none; }
+}
+@media (max-width: 720px) {
+  .showcase { padding: 20px 18px 36px; }
+  .hero-title { font-size: 40px; }
+  .hero-lead { font-size: 17px; }
+  .principles { grid-template-columns: 1fr; gap: 18px; }
+  .principle { flex-direction: row; gap: 14px; }
+  .proto-controls { width: min(390px, 100%); flex-wrap: wrap; justify-content: center; }
+}
+@media (max-width: 440px) {
+  .showcase { padding: 16px 14px 28px; }
+  .hero-title { font-size: 36px; }
+  .phone { width: 100%; max-width: 390px; height: 780px; border-radius: 40px; }
+  .place-input-wrap { flex-wrap: wrap; }
+  .place-input { width: 100%; flex-basis: 100%; }
+  .place-actions { width: 100%; justify-content: flex-start; }
+  .option-metrics-divider { display: none; }
+  .proto-tabs { flex-wrap: wrap; justify-content: center; }
+  .proto-tab { padding: 9px 10px; font-size: 12px; }
+}
+@media (max-height: 860px) and (min-width: 1121px) {
+  .showcase { padding-top: 20px; padding-bottom: 20px; align-items: start; }
+  .phone { height: 760px; }
+  .hero-title { font-size: 46px; }
+  .principles { gap: 16px; margin-bottom: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ===========================================
+   Loading overlay
+   =========================================== */
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(238, 243, 241, 0.42);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 60;
+}
+.loading-overlay.is-visible { display: flex; }
+.loading-card {
+  width: min(300px, 100%);
+  background: #FFFFFF;
+  border: 1px solid #D7E3DE;
+  border-radius: 18px;
+  padding: 24px 22px;
+  box-shadow: 0 16px 36px rgba(19,33,60,0.14);
+  text-align: center;
+}
+.loading-spinner {
+  display: inline-flex;
+  gap: 7px;
+  margin-bottom: 16px;
+}
+.loading-spinner span {
+  width: 9px; height: 9px;
+  background: #7FB8A8;
+  border-radius: 50%;
+  animation: gomyBounce 0.9s infinite ease-in-out;
+}
+.loading-spinner span:nth-child(2) { animation-delay: 0.15s; background: #3D9E89; }
+.loading-spinner span:nth-child(3) { animation-delay: 0.3s; background: #0B6E61; }
+@keyframes gomyBounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
+  40% { transform: translateY(-6px); opacity: 1; }
+}
+.loading-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: #18263D;
+  margin-bottom: 6px;
+  letter-spacing: -0.01em;
+}
+.loading-text {
+  font-size: 14px;
+  line-height: 1.7;
+  color: #5E706D;
+  margin-bottom: 16px;
+}
+.loading-bars { display: flex; flex-direction: column; gap: 8px; }
+.loading-bar {
+  height: 8px;
+  background: linear-gradient(90deg, #E7EFEC 0%, #D6E6E0 40%, #E7EFEC 80%);
+  background-size: 200% 100%;
+  border-radius: 999px;
+  animation: gomyShimmer 1.2s infinite linear;
+}
+.loading-bar-short { width: 68%; margin: 0 auto; }
+@keyframes gomyShimmer {
+  0% { background-position: 180% 0; }
+  100% { background-position: -20% 0; }
+}
+
+/* map picking hint state */
+.place-input.is-picking {
+  border-color: #8ABEB1;
+  box-shadow: 0 0 0 3px rgba(11, 110, 97, 0.08);
+}
+
+/* ===========================================
+   Results action / Start journey
+   =========================================== */
+.results-action {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #E3EAE7;
+}
+.results-action-note {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #647573;
+  text-align: center;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+/* ===========================================
+   Journey screen
+   =========================================== */
+.map-area-journey { height: 340px; }
+.panel-journey { margin-top: -16px; }
+.panel-scroll-journey { padding-top: 12px; }
+
+.journey-instruction {
+  position: absolute;
+  top: 108px;
+  left: 14px;
+  right: 14px;
+  background: rgba(255,255,255,0.97);
+  border: 1px solid #D7E3DE;
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  box-shadow: 0 10px 24px rgba(19,33,60,0.12);
+  z-index: 12;
+  backdrop-filter: blur(6px);
+}
+.journey-instruction-icon {
+  width: 48px;
+  height: 48px;
+  background: #EBF2FF;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.journey-instruction-text { flex: 1; min-width: 0; }
+.journey-instruction-distance {
+  font-size: 12px;
+  font-weight: 800;
+  color: #2F6FDB;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+.journey-instruction-action {
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.01em;
+  margin-bottom: 5px;
+}
+.journey-instruction-meta {
+  font-size: 12px;
+  color: #637472;
+  line-height: 1.6;
+  font-weight: 600;
+}
+
+.journey-summary-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.journey-status {
+  font-size: 12px;
+  font-weight: 800;
+  color: #1D7A67;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+.journey-title {
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+.journey-sub {
+  font-size: 13px;
+  color: #647573;
+  font-weight: 600;
+}
+.journey-eta { text-align: right; flex-shrink: 0; padding-top: 4px; }
+.journey-eta-value {
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.02em;
+  margin-bottom: 4px;
+}
+.journey-eta-label {
+  font-size: 12px;
+  color: #6A7A77;
+  font-weight: 700;
+}
+
+.journey-progress { margin-bottom: 18px; }
+.journey-progress-bar {
+  width: 100%;
+  height: 8px;
+  background: #E6ECEA;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+.journey-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #4A90E8, #2F74D8);
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+.journey-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: #687977;
+  font-weight: 600;
+}
+
+.journey-next-card {
+  background: #F8FAFA;
+  border: 1px solid #DEE7E4;
+  border-radius: 14px;
+  padding: 14px 14px;
+  margin-bottom: 16px;
+}
+.journey-next-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.journey-next-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: #24384A;
+}
+.journey-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  background: #EDF6F2;
+  color: #2D7A66;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.journey-live-badge::before {
+  content: '';
+  width: 6px; height: 6px;
+  background: #3AAE86;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(58,174,134,0.14);
+}
+
+.btn-secondary-danger {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 20px;
+  background: #FFF8F8;
+  border: 1px solid #EBCFCF;
+  border-radius: 10px;
+  color: #B85656;
+  font-size: 15px;
+  font-weight: 700;
+  transition: all var(--transition);
+}
+.btn-secondary-danger:hover {
+  background: #FFF2F2;
+  border-color: #E2BDBD;
+}
+
+/* ===========================================
+   Live journey (map-first, minimal clutter)
+   =========================================== */
+#screen-journey { padding-top: 0; background: #E8EFEC; }
+.journey-live {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #E8EFEC;
+}
+.journey-map-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.live-topbar {
+  position: absolute;
+  top: 54px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 20;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 14px;
+  background: rgba(255,255,255,0.95);
+  border: 1px solid #D7E3DE;
+  border-radius: 999px;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  font-size: 13px;
+  font-weight: 700;
+  color: #234055;
+  backdrop-filter: blur(6px);
+}
+.live-pill-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #2F9BFF;
+  box-shadow: 0 0 0 4px rgba(47,155,255,0.14);
+  animation: livePulse 1.8s infinite ease-out;
+}
+@keyframes livePulse {
+  0% { box-shadow: 0 0 0 4px rgba(47,155,255,0.14); }
+  70% { box-shadow: 0 0 0 9px rgba(47,155,255,0.0); }
+  100% { box-shadow: 0 0 0 4px rgba(47,155,255,0.0); }
+}
+
+.live-instruction {
+  position: absolute;
+  top: 110px;
+  left: 14px;
+  right: 14px;
+  background: rgba(255,255,255,0.96);
+  border: 1px solid #D7E3DE;
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  box-shadow: 0 10px 24px rgba(19,33,60,0.12);
+  z-index: 20;
+  backdrop-filter: blur(6px);
+}
+.live-instruction-icon {
+  width: 46px; height: 46px;
+  background: #EBF2FF;
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.live-instruction-distance {
+  font-size: 11px;
+  font-weight: 800;
+  color: #2F6FDB;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+.live-instruction-action {
+  font-size: 20px;
+  line-height: 1.22;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.01em;
+  margin-bottom: 4px;
+}
+.live-instruction-meta {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #647573;
+  font-weight: 600;
+}
+
+.live-sheet {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  background: rgba(255,255,255,0.96);
+  border: 1px solid #D7E3DE;
+  border-radius: 24px;
+  padding: 8px 16px 16px;
+  box-shadow: 0 10px 28px rgba(19,33,60,0.14);
+  z-index: 25;
+  backdrop-filter: blur(10px);
+}
+.live-sheet-handle {
+  width: 38px; height: 4px;
+  background: #D3DEDA;
+  border-radius: 999px;
+  margin: 4px auto 12px;
+}
+.live-sheet-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.live-sheet-left { min-width: 0; flex: 1; }
+.live-eta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 5px;
+  min-width: 0;
+}
+.live-eta-value {
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.02em;
+}
+.live-eta-unit {
+  font-size: 15px;
+  font-weight: 700;
+  color: #526260;
+}
+.live-eta-dot {
+  width: 4px; height: 4px;
+  background: #AABAB6;
+  border-radius: 50%;
+  margin: 0 2px;
+  align-self: center;
+  flex-shrink: 0;
+}
+.live-eta-dest {
+  font-size: 14px;
+  font-weight: 700;
+  color: #3F555F;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.live-next {
+  font-size: 12px;
+  line-height: 1.55;
+  color: #6A7A77;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-end-btn {
+  min-height: 40px;
+  padding: 9px 16px;
+  background: #FFF8F8;
+  border: 1px solid #EBCFCF;
+  border-radius: 12px;
+  color: #B85656;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.live-end-btn:hover { background: #FFF2F2; }
+
+.live-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: #E7ECEA;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.live-progress-fill {
+  display: block;
+  height: 100%;
+  width: 8%;
+  background: linear-gradient(90deg, #5AA0F2, #2F74D8);
+  border-radius: 999px;
+  transition: width 0.8s linear;
+}
+.live-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: #718180;
+  font-weight: 600;
+}
+
+.map-attribution-live {
+  bottom: 152px;
+  z-index: 15;
+}
+
+/* You marker pulse */
+.you-pulse {
+  transform-origin: center;
+  animation: youPulse 1.8s infinite ease-out;
+}
+@keyframes youPulse {
+  0% { transform: scale(0.85); opacity: 0.9; }
+  70% { transform: scale(1.5); opacity: 0.0; }
+  100% { transform: scale(0.85); opacity: 0.0; }
+}
+
+/* hide old journey styles if any remain */
+.map-area-journey { height: 100%; }
+.panel-journey, .journey-instruction, .journey-next-card, .journey-summary-row { display: none !important; }
+
+/* ===========================================
+   Free map movement (pan/zoom prototype)
+   =========================================== */
+.map-area,
+.journey-live {
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.map-area.is-dragging,
+.journey-live.is-dragging {
+  cursor: grabbing;
+}
+.map-area .map-svg,
+.journey-live .map-svg {
+  transform-origin: 0 0;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.map-reset-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 84px;
+  width: 40px;
+  height: 40px;
+  background: rgba(255,255,255,0.95);
+  border: 1px solid #D7E3DE;
+  border-radius: 12px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: #445856;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  z-index: 15;
+}
+.map-reset-btn.is-visible { display: inline-flex; }
+.map-area .map-reset-btn { bottom: 84px; }
+.journey-live .map-reset-btn { bottom: 170px; right: 14px; }
+
+/* ===========================================
+   Live Leaflet maps
+   =========================================== */
+.live-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  background: #DDE8E3;
+}
+.map-area .leaflet-container,
+.journey-live .leaflet-container {
+  width: 100%;
+  height: 100%;
+  font-family: 'Overpass', sans-serif;
+  background: #DDE8E3;
+}
+.map-topbar, .map-attribution, .map-locate-fab, .map-reset-btn, .live-topbar, .live-instruction, .live-sheet, .map-attribution-live {
+  z-index: 500;
+}
+.map-attribution, .map-attribution-live {
+  z-index: 500;
+}
+.leaflet-control-zoom {
+  border: 1px solid #D7E3DE !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08) !important;
+}
+.leaflet-control-zoom a {
+  color: #344B57 !important;
+}
+.leaflet-control-attribution {
+  display: none !important; /* we show our own attribution */
+}
+
+/* Place markers */
+.place-pin {
+  background: transparent;
+  border: none;
+}
+.place-pin-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255,255,255,0.96);
+  border: 1px solid #D5E2DD;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.12);
+  white-space: nowrap;
+}
+.place-pin-compact .place-pin-inner {
+  width: 30px;
+  height: 30px;
+  justify-content: center;
+  border-radius: 10px;
+  padding: 0;
+}
+.place-pin-label .place-pin-inner {
+  padding: 4px 9px 4px 5px;
+  border-radius: 999px;
+}
+.place-pin-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.place-pin-name {
+  font-size: 10px;
+  font-weight: 700;
+  color: #22384A;
+  letter-spacing: -0.01em;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.place-pin:hover .place-pin-inner {
+  transform: scale(1.04);
+  box-shadow: 0 6px 14px rgba(19,33,60,0.16);
+}
+.place-pin-label .place-pin-inner { background: rgba(255,255,255,0.98); }
+
+/* Category colors */
+.cat-transit .place-pin-icon { background: #E8F1FB; }
+.cat-landmark .place-pin-icon { background: #F3EFE6; }
+.cat-park .place-pin-icon { background: #E7F3EC; }
+.cat-mall .place-pin-icon { background: #F6EFEA; }
+.cat-food .place-pin-icon { background: #FBF1E7; }
+.cat-culture .place-pin-icon { background: #F1EEF8; }
+.cat-health .place-pin-icon { background: #FBECEC; }
+.cat-edu .place-pin-icon { background: #EDF1F8; }
+
+/* Simple dot markers */
+.area-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 5px rgba(19,33,60,0.2);
+}
+
+.user-dot {
+  width: 16px; height: 16px;
+  background: #1D4ED8;
+  border: 3px solid #FFFFFF;
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px rgba(29,78,216,0.14), 0 4px 8px rgba(19,33,60,0.2);
+}
+.user-dot-wrap { background: transparent; border: none; }
+
+
+/* Location retry pill action */
+.live-pill { gap: 8px; }
+.live-pill-action {
+  margin-left: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid #CFE0F5;
+  background: #F4F8FD;
+  color: #1D4ED8;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+.live-pill-action:active { transform: scale(0.98); }
+
+/* Map context labels */
+.map-label-you, .map-label-dest {
+  background: rgba(255,255,255,0.96);
+  border: 1px solid #D7E3DE;
+  border-radius: 8px;
+  box-shadow: 0 4px 10px rgba(19,33,60,0.10);
+  color: #22384A;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 7px;
+}
+.map-label-you::before, .map-label-dest::before { display: none; }
+
+/* OKU / accessibility tailoring */
+.chip-row-wrap { flex-wrap: wrap; }
+.results-oku-note {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #355B7A;
+  background: #F2F7FC;
+  border: 1px solid #D9E7F5;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-weight: 600;
+}
+body.easy-read { font-size: 18px; }
+body.easy-read .panel-sub,
+body.easy-read .planner-label,
+body.easy-read .step-meta,
+body.easy-read .results-footnote,
+body.easy-read .pref-group-hint,
+body.easy-read .option-modes { font-size: 14px; line-height: 1.7; }
+body.easy-read .option-name { font-size: 20px; }
+body.easy-read .option-main-time { font-size: 24px; }
+body.easy-read .step-action,
+body.easy-read .live-instruction-action { font-size: 18px; line-height: 1.4; }
+body.easy-read .live-instruction-meta,
+body.easy-read .live-next { font-size: 14px; }
+body.easy-read .chip { padding: 12px 16px; font-size: 14px; }
+body.easy-read .btn-primary { min-height: 54px; font-size: 17px; }
+body.easy-read .small-btn,
+body.easy-read .map-back-btn { min-width: 44px; min-height: 44px; }
+body.oku-low-vision .map-label-you,
+body.oku-low-vision .map-label-dest { font-size: 12px; padding: 6px 9px; border-width: 2px; }
+body.oku-low-vision .place-pin-icon { font-size: 14px; }
+body.oku-low-vision .live-instruction { border-color: #B9D1EA; box-shadow: 0 8px 18px rgba(19,33,60,0.14); }
+.badge-oku { background: #EEF6FF; color: #2B5C8A; border: 1px solid #D7E7F8; }
+.badge-rest { background: #F6F8EF; color: #5E6A3A; border: 1px solid #E4E9D2; }
+
+.oku-home-pill {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #F2F8FC;
+  border: 1px solid #D8E8F5;
+  color: #2E5E86;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.oku-home-pill-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #4A90C8; box-shadow: 0 0 0 4px rgba(74,144,200,0.12);
+}
+body.easy-read .oku-home-pill { font-size: 14px; }
+
+.cat-rest .place-pin-icon { background: #F2F7FC; color: #2E5E86; border: 1px solid #D8E8F5; }
+
+/* export overrides */
+body { background:#EEF3F1; margin:0; padding:32px; font-family:'Overpass',sans-serif; }
+.export-wrap { width: 1900px; margin:0 auto; }
+.export-head { margin-bottom:24px; }
+.export-head h1 { font-size:32px; color:#13213C; margin:0 0 6px; font-weight:800; }
+.export-head p { font-size:14px; color:#5E7270; margin:0; }
+.board { display:flex; gap:24px; align-items:flex-start; }
+.phone-col { width:430px; flex:0 0 430px; }
+.phone-label { font-size:13px; font-weight:800; color:#2E5E86; letter-spacing:.04em; text-transform:uppercase; margin:0 0 10px 4px; }
+.phone-sub { font-size:12px; color:#6A7A77; margin:-4px 0 10px 4px; }
+.phone-frame { width:430px; min-height:900px; background:#FAFAF8; border:1px solid #D7E3DE; border-radius:28px; overflow:hidden; box-shadow:0 8px 28px rgba(19,33,60,0.10); position:relative; }
+.phone-frame .screen { display:block !important; min-height:900px; height:auto; overflow:visible; }
+.phone-frame .map-area { height: 380px; }
+.phone-frame .journey-live { height: 900px; }
+.phone-frame .panel { position:relative; height:auto; margin-top:0; border-radius:24px 24px 0 0; }
+.phone-frame .panel-scroll { overflow:visible; max-height:none; }
+.phone-frame .panel-scroll-results { overflow:visible; max-height:none; }
+.phone-frame .results-actions { position:static; }
+.proto-controls, .loading-overlay { display:none !important; }
+/* static map placeholders for export (Leaflet needs JS) */
+.map-placeholder { position:absolute; inset:0; background: linear-gradient(180deg,#DCEBE5 0%,#D7E5DF 100%); display:flex; align-items:center; justify-content:center; }
+.map-placeholder svg { width:100%; height:100%; position:absolute; inset:0; }
+.map-placeholder-label { position:relative; z-index:2; background:rgba(255,255,255,0.92); padding:8px 12px; border-radius:10px; font-size:12px; color:#445856; font-weight:700; border:1px solid #D7E3DE; }
+.export-note { margin-top:20px; font-size:12px; color:#6A7A77; }
+</style>
+</head>
+<body>
+<div class="export-wrap">
+  <div class="export-head">
+    <h1>Gomy — UI/UX Layout (Mobile)</h1>
+    <p>Pedestrian-first Klang Valley trip planner · OKU-friendly · Live map guidance · Routes follow walkable paths (OSM)</p>
+  </div>
+  <div class="board">
+    <div class="phone-col">
+      <p class="phone-label">1. Preferences</p>
+      <p class="phone-sub">Personalize priority, walking, rain, OKU needs, comfort</p>
+      <div class="phone-frame"></div>
+    </div>
+    <div class="phone-col">
+      <p class="phone-label">2. Home / Planner</p>
+      <p class="phone-sub">Zoomed-in map, "You are here", From/To, find routes</p>
+      <div class="phone-frame"><section class="screen screen-active" id="screen-home" data-screen="home">
+          <!-- Map (top 40%) -->
+          <div class="map-area" aria-label="Map of Kuala Lumpur">
+            <div id="homeMap" class="live-map" role="img" aria-label="Live map showing Kuala Lumpur"></div>
+
+            <!-- Map top bar -->
+            <div class="map-topbar">
+              <div class="map-brand">
+                <span class="map-brand-dot" aria-hidden="true"></span>
+                <span class="map-brand-name">Gomy</span>
+              </div>
+              <button class="pref-summary-btn" id="btnOpenPrefs" aria-label="Change preferences">
+                <span id="prefSummaryLabel">A mix</span>
+                <span class="pref-summary-sep" aria-hidden="true">·</span>
+                <span class="pref-summary-change">change</span>
+              </button>
+            </div>
+
+            <div class="map-attribution">
+              <span>© OpenStreetMap contributors</span>
+            </div>
+
+            <div class="map-locate-fab" aria-hidden="true" title="Map area">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+            </div>
+          </div>
+          <!-- Planner panel (bottom 60%) -->
+          <div class="panel">
+            <div class="panel-handle" aria-hidden="true"></div>
+            <div class="panel-scroll">
+              <div class="panel-head">
+                <div>
+                  <p class="panel-title">Plan a trip</p>
+                  <p class="panel-sub">Walking, trains and e-hailing across the Klang Valley.</p>
+                  <div class="oku-home-pill" id="okuHomePill" style="display:none;" aria-live="polite">
+                    <span class="oku-home-pill-dot" aria-hidden="true"></span>
+                    <span id="okuHomePillText">OKU-friendly mode on</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Rain status line -->
+              <div class="rain-status" id="rainStatus">
+                <span class="rain-status-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19v2M8 13v2M16 19v2M16 13v2M12 21v2M12 15v2"/><path d="M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/></svg>
+                </span>
+                <span class="rain-status-text" id="rainStatusText">No rain at your start now</span>
+                <span class="rain-status-badge" id="rainStatusBadge" style="display:none;">Simulated</span>
+              </div>
+
+              <!-- Place fields -->
+              <div class="place-fields">
+                <div class="place-field">
+                  <label class="place-label" for="fromInput">
+                    <span class="place-dot place-dot-start" aria-hidden="true"></span>
+                    From
+                  </label>
+                  <div class="place-input-wrap">
+                    <input id="fromInput" class="place-input" type="text" placeholder="Search a place or pick on map" value="KL Sentral" autocomplete="off">
+                    <div class="place-actions">
+                      <button class="small-btn" id="btnFromMap" type="button">On map</button>
+                      <button class="small-btn small-btn-icon" id="btnFromLocation" type="button" aria-label="Use my location" title="Use my location">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="place-divider" aria-hidden="true">
+                  <div class="place-divider-line"></div>
+                </div>
+
+                <div class="place-field">
+                  <label class="place-label" for="toInput">
+                    <span class="place-dot place-dot-end" aria-hidden="true"></span>
+                    To
+                  </label>
+                  <div class="place-input-wrap">
+                    <input id="toInput" class="place-input" type="text" placeholder="Search a place or pick on map" value="Bukit Bintang" autocomplete="off">
+                    <div class="place-actions">
+                      <button class="small-btn" id="btnToMap" type="button">On map</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <p class="field-hint" id="mapPickHint" aria-live="polite"></p>
+
+              <!-- Demo trips -->
+              <div class="demo-trips">
+                <p class="demo-trips-label">Or try a trip:</p>
+                <div class="demo-chips">
+                  <button class="demo-chip" data-demo="apu">APU to KLCC</button>
+                  <button class="demo-chip demo-chip-active" data-demo="sentral">KL Sentral to Bukit Bintang</button>
+                  <button class="demo-chip" data-demo="um">UM to Bukit Bintang</button>
+                </div>
+              </div>
+
+              <!-- Rain demo switch -->
+              <div class="demo-switch-row">
+                <div class="demo-switch-text">
+                  <p class="demo-switch-title">Pretend it's raining</p>
+                  <p class="demo-switch-sub">Demo tool only. Hide it in a real product.</p>
+                </div>
+                <label class="toggle" aria-label="Pretend it's raining">
+                  <input type="checkbox" class="toggle-input" id="simulateRain">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </label>
+              </div>
+
+              <button class="btn-primary btn-find" id="btnFindRoutes">
+                <span>Find routes</span>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </button>
+              <p class="estimate-footnote">Prices and times are estimates, not live.</p>
+            </div>
+          </div>
+
+          <!-- Loading overlay -->
+          <div class="loading-overlay" id="loadingOverlay" aria-hidden="true">
+            <div class="loading-card" role="status" aria-live="polite">
+              <div class="loading-spinner" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </div>
+              <p class="loading-title">Finding routes</p>
+              <p class="loading-text">A new trip can take about 10 seconds.</p>
+              <div class="loading-bars" aria-hidden="true">
+                <div class="loading-bar"></div>
+                <div class="loading-bar loading-bar-short"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
+             SCREEN: ROUTE OPTIONS (Built)
+             ========================================================== -->
+        </div>
+    </div>
+    <div class="phone-col">
+      <p class="phone-label">3. Route Options</p>
+      <p class="phone-sub">Compare routes (walk/train/e-hail/shaded) + notices</p>
+      <div class="phone-frame"><section class="screen screen-active" id="screen-results" data-screen="results">
+          <!-- Map (top 40%) with selected route drawn -->
+          <div class="map-area" aria-label="Map showing the selected route">
+            <div id="resultsMap" class="live-map" role="img" aria-label="Live map showing selected route"></div>
+
+            <!-- Map top bar -->
+            <div class="map-topbar">
+              <button class="map-back-btn" id="btnBackToHome" aria-label="Back to planner">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <div class="map-trip-pill" id="mapTripPill">
+                <span class="map-trip-pill-dot" aria-hidden="true"></span>
+                <span class="map-trip-pill-text">KL Sentral <span class="map-trip-arrow">→</span> Bukit Bintang</span>
+              </div>
+              <button class="pref-summary-btn pref-summary-btn-compact" id="btnOpenPrefsFromResults" aria-label="Change preferences">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM8 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></svg>
+              </button>
+            </div>
+
+            <div class="map-attribution">
+              <span>© OpenStreetMap contributors</span>
+            </div>
+          </div>
+          <!-- Results panel -->
+          <div class="panel panel-results">
+            <div class="panel-handle" aria-hidden="true"></div>
+            <div class="panel-scroll panel-scroll-results">
+
+              <div class="results-head">
+                <div>
+                  <p class="panel-title">Route options</p>
+                  <p class="panel-sub" id="resultsSummary">Best for an <strong id="resultsPriorityLabel">a mix</strong> priority · <span id="resultsCount">2</span> options</p>
+                  <p class="results-oku-note" id="resultsOkuNote" style="display:none;"></p>
+                </div>
+              </div>
+
+              <!-- Notices / rain / mobility -->
+              <div class="notices" id="noticesArea">
+                <div class="rain-status rain-status-inline" id="rainStatusResults">
+                  <span class="rain-status-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16.6A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/></svg>
+                  </span>
+                  <span class="rain-status-text" id="rainStatusResultsText">No rain at your start now</span>
+                </div>
+                <div class="notice notice-mobility" id="mobilityNotice" style="display:none;">
+                  <span class="notice-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l.01 0M12 16h.01"/></svg>
+                  </span>
+                  <p><span id="mobilityNoticeText">Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short.</span></p>
+                </div>
+              </div>
+
+              <!-- Option cards -->
+              <div class="option-cards" id="optionCards">
+
+                <!-- OPTION A: Train + Walk (selected) -->
+                <article class="option-card option-card-selected" data-option="a" tabindex="0" role="button" aria-pressed="true" aria-label="Train plus walk, 19 minutes, about RM1.60, fastest and cheapest. Selected.">
+                  <div class="option-card-main">
+                    <div class="option-card-top">
+                      <div class="option-card-heading">
+                        <p class="option-name">Train + Walk</p>
+                        <p class="option-modes">Walk Â· <span class="line-dot" style="--line:#047940"></span>Kajang line Â· Walk</p>
+                      </div>
+                      <div class="option-price">
+                        <p class="option-price-value">~RM1.60</p>
+                        <p class="option-price-label">estimate</p>
+                      </div>
+                    </div>
+
+                    <div class="option-metrics">
+                      <div class="option-time">
+                        <span class="option-time-value">19</span>
+                        <span class="option-time-unit">min</span>
+                      </div>
+                      <div class="option-metrics-divider"></div>
+                      <div class="option-metric">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>
+                        <span>60 m walk</span>
+                      </div>
+                      <div class="option-metric option-metric-cover">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 14 12 6l8 8"/><path d="M12 6v14"/></svg>
+                        <span>40 m covered</span>
+                      </div>
+                    </div>
+
+                    <!-- Journey strip -->
+                    <div class="journey-strip" aria-label="Journey breakdown: 3 minutes walk, 14 minutes train, 2 minutes walk">
+                      <div class="js-seg js-walk" style="flex:3" title="Walk 3 min"><span class="js-label">3</span></div>
+                      <div class="js-seg js-train" style="flex:14; --line:#047940" title="Kajang line 14 min"><span class="js-label">14</span></div>
+                      <div class="js-seg js-walk" style="flex:2" title="Walk 2 min"><span class="js-label">2</span></div>
+                    </div>
+                    <div class="journey-strip-legend" aria-hidden="true">
+                      <span><span class="legend-swatch swatch-walk"></span>Walk</span>
+                      <span><span class="legend-swatch swatch-train" style="--line:#047940"></span>Kajang line</span>
+                    </div>
+
+                    <div class="option-badges">
+                      <span class="badge">Fastest</span>
+                      <span class="badge">Cheapest</span>
+                    </div>
+                  </div>
+
+                  <!-- Expanded steps -->
+                  <div class="option-steps" id="stepsA">
+                    <div class="steps-head">
+                      <p class="steps-title">Steps</p>
+                      <p class="steps-sub">In order</p>
+                    </div>
+                    <ol class="step-list">
+                      <li class="step-row">
+                        <span class="step-icon step-icon-walk" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Walk to Muzium Negara</p>
+                          <p class="step-meta">40 m Â· 3 min Â· <span class="cover-good">40 m covered</span></p>
+                        </div>
+                      </li>
+                      <li class="step-row">
+                        <span class="step-icon step-icon-train" style="--line:#047940" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="6" y="4" width="12" height="13" rx="3"/><path d="M9 17l-1 2M15 17l1 2M9 9h6"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Kajang line to Bukit Bintang</p>
+                          <p class="step-meta">2 stops Â· 14 min Â· ~RM1.60 fare</p>
+                          <p class="step-detail"><span class="line-pill" style="--line:#047940">Kajang line</span> Muzium Negara â†’ Bukit Bintang</p>
+                        </div>
+                      </li>
+                      <li class="step-row">
+                        <span class="step-icon step-icon-walk" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Walk to destination</p>
+                          <p class="step-meta">20 m Â· 2 min Â· open air</p>
+                        </div>
+                      </li>
+                    </ol>
+                  </div>
+                </article>
+
+                <!-- OPTION B: Grab/Bolt -->
+                <article class="option-card" data-option="b" tabindex="0" role="button" aria-pressed="false" aria-label="Grab or Bolt, 20 minutes, about RM10 to RM19, least walking.">
+                  <div class="option-card-main">
+                    <div class="option-card-top">
+                      <div class="option-card-heading">
+                        <p class="option-name">Grab / Bolt</p>
+                        <p class="option-modes">Door to door, no train</p>
+                      </div>
+                      <div class="option-price">
+                        <p class="option-price-value">~RM10â€“19</p>
+                        <p class="option-price-label">estimate</p>
+                      </div>
+                    </div>
+
+                    <div class="option-metrics">
+                      <div class="option-time">
+                        <span class="option-time-value">20</span>
+                        <span class="option-time-unit">min</span>
+                      </div>
+                      <div class="option-metrics-divider"></div>
+                      <div class="option-metric">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>
+                        <span>0 m walk</span>
+                      </div>
+                      <div class="option-metric option-metric-muted">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 12h18"/></svg>
+                        <span>No cover needed</span>
+                      </div>
+                    </div>
+
+                    <!-- Journey strip -->
+                    <div class="journey-strip" aria-label="Journey breakdown: 20 minutes e-hailing">
+                      <div class="js-seg js-ehail" style="flex:20" title="Grab/Bolt 20 min"><span class="js-label">20 min</span></div>
+                    </div>
+                    <div class="journey-strip-legend" aria-hidden="true">
+                      <span><span class="legend-swatch swatch-ehail"></span>Grab / Bolt</span>
+                    </div>
+
+                    <div class="option-badges">
+                      <span class="badge">Least walking</span>
+                    </div>
+                  </div>
+
+                  <!-- Expanded steps (hidden until selected) -->
+                  <div class="option-steps" id="stepsB" style="display:none;">
+                    <div class="steps-head">
+                      <p class="steps-title">Steps</p>
+                      <p class="steps-sub">In order</p>
+                    </div>
+                    <ol class="step-list">
+                      <li class="step-row">
+                        <span class="step-icon step-icon-ehail" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-4H7l-2 4v5Z"/><circle cx="8.5" cy="17" r="1.5"/><circle cx="15.5" cy="17" r="1.5"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Grab / Bolt to Bukit Bintang</p>
+                          <p class="step-meta">2.4 km Â· 20 min Â· ~RM10â€“19</p>
+                          <p class="step-detail">Picked up near KL Sentral. Traffic not included.</p>
+                        </div>
+                      </li>
+                    </ol>
+                  </div>
+                </article>
+
+                <!-- OPTION C: Walk only -->
+                <article class="option-card" data-option="c" tabindex="0" role="button" aria-pressed="false" aria-label="Walk only, 28 minutes, free, 2.1 kilometres walk.">
+                  <div class="option-card-main">
+                    <div class="option-card-top">
+                      <div class="option-card-heading">
+                        <p class="option-name">Walk only</p>
+                        <p class="option-modes">Pedestrian route, no transfers</p>
+                      </div>
+                      <div class="option-price">
+                        <p class="option-price-value">Free</p>
+                        <p class="option-price-label">estimate</p>
+                      </div>
+                    </div>
+
+                    <div class="option-metrics">
+                      <div class="option-time">
+                        <span class="option-time-value">28</span>
+                        <span class="option-time-unit">min</span>
+                      </div>
+                      <div class="option-metrics-divider"></div>
+                      <div class="option-metric">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>
+                        <span>2.1 km walk</span>
+                      </div>
+                      <div class="option-metric option-metric-cover">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 14 12 6l8 8"/><path d="M12 6v14"/></svg>
+                        <span>0.8 km covered</span>
+                      </div>
+                    </div>
+
+                    <!-- Journey strip -->
+                    <div class="journey-strip" aria-label="Journey breakdown: 28 minutes walking">
+                      <div class="js-seg js-walk" style="flex:28" title="Walk 28 min"><span class="js-label">28 min walk</span></div>
+                    </div>
+                    <div class="journey-strip-legend" aria-hidden="true">
+                      <span><span class="legend-swatch swatch-walk"></span>Walk</span>
+                      <span><span class="legend-swatch" style="background:#2BB3A0;"></span>Covered stretch</span>
+                    </div>
+
+                    <div class="option-badges">
+                      <span class="badge">Cheapest</span>
+                    </div>
+                  </div>
+
+                  <div class="option-steps" id="stepsC" style="display:none;">
+                    <div class="steps-head">
+                      <p class="steps-title">Steps</p>
+                      <p class="steps-sub">In order</p>
+                    </div>
+                    <ol class="step-list">
+                      <li class="step-row">
+                        <span class="step-icon step-icon-walk" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Walk via Jalan Tun Sambanthan</p>
+                          <p class="step-meta">0.9 km · 12 min · <span class="cover-good">0.4 km covered</span></p>
+                        </div>
+                      </li>
+                      <li class="step-row">
+                        <span class="step-icon step-icon-walk" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Continue through Bukit Bintang area</p>
+                          <p class="step-meta">1.2 km · 16 min · <span class="cover-good">0.4 km covered</span></p>
+                          <p class="step-detail">Uses pedestrian paths where available. Cover is measured, not guaranteed.</p>
+                        </div>
+                      </li>
+                    </ol>
+                  </div>
+                </article>
+
+                <!-- OPTION D: Shaded sidewalk route -->
+                <article class="option-card" data-option="d" tabindex="0" role="button" aria-pressed="false" aria-label="Shaded sidewalk route, 31 minutes, free, 2.3 kilometres walk, more shade and sidewalks.">
+                  <div class="option-card-main">
+                    <div class="option-card-top">
+                      <div class="option-card-heading">
+                        <p class="option-name">Shaded sidewalk route</p>
+                        <p class="option-modes">More shade · better sidewalks · fewer exposed crossings</p>
+                      </div>
+                      <div class="option-price">
+                        <p class="option-price-value">Free</p>
+                        <p class="option-price-label">estimate</p>
+                      </div>
+                    </div>
+
+                    <div class="option-metrics">
+                      <div class="option-time">
+                        <span class="option-time-value">31</span>
+                        <span class="option-time-unit">min</span>
+                      </div>
+                      <div class="option-metrics-divider"></div>
+                      <div class="option-metric">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="7" r="3"/><path d="M5.5 20a6.5 6.5 0 0 1 13 0"/></svg>
+                        <span>2.3 km walk</span>
+                      </div>
+                      <div class="option-metric option-metric-cover">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 14 12 6l8 8"/><path d="M12 6v14"/></svg>
+                        <span>1.4 km shaded/covered</span>
+                      </div>
+                    </div>
+
+                    <div class="journey-strip" aria-label="Journey breakdown: 31 minutes walking with shaded segments">
+                      <div class="js-seg js-walk" style="flex:12" title="Walk 12 min"><span class="js-label">12</span></div>
+                      <div class="js-seg" style="flex:10; background:#BFE6D8; color:#1E6E60;" title="Shaded sidewalk 10 min"><span class="js-label" style="color:#1E6E60;text-shadow:none;">shade</span></div>
+                      <div class="js-seg js-walk" style="flex:9" title="Walk 9 min"><span class="js-label">9</span></div>
+                    </div>
+                    <div class="journey-strip-legend" aria-hidden="true">
+                      <span><span class="legend-swatch swatch-walk"></span>Walk</span>
+                      <span><span class="legend-swatch" style="background:#9FDCC8;"></span>Shaded sidewalk</span>
+                    </div>
+
+                    <div class="option-badges">
+                      <span class="badge">Most shade</span>
+                      <span class="badge">Better sidewalks</span>
+                    </div>
+                  </div>
+
+                  <div class="option-steps" id="stepsD" style="display:none;">
+                    <div class="steps-head">
+                      <p class="steps-title">Steps</p>
+                      <p class="steps-sub">In order</p>
+                    </div>
+                    <ol class="step-list">
+                      <li class="step-row">
+                        <span class="step-icon step-icon-walk" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Walk via shaded sidewalks on Jalan Stesen Sentral</p>
+                          <p class="step-meta">0.8 km · 11 min · <span class="cover-good">mostly shaded</span></p>
+                        </div>
+                      </li>
+                      <li class="step-row">
+                        <span class="step-icon step-icon-walk" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+                        </span>
+                        <div class="step-body">
+                          <p class="step-action">Use covered pedestrian path toward Bukit Bintang</p>
+                          <p class="step-meta">1.5 km · 20 min · <span class="cover-good">1.0 km shaded/covered</span></p>
+                          <p class="step-detail">Prioritises sidewalks and shade where map data is available.</p>
+                        </div>
+                      </li>
+                    </ol>
+                  </div>
+                </article>
+              </div>
+
+              <div class="results-action">
+                <button class="btn-primary" id="btnStartJourney">
+                  <span>Start journey</span>
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </button>
+                <p class="results-action-note" id="startJourneyNote">Train + Walk · 19 min · ~RM1.60</p>
+              </div>
+
+              <p class="results-footnote">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="vertical-align:-2px; flex-shrink:0;"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l.01 0M12 16h.01"/></svg>
+                <span>Routes follow walkable roads/paths (OpenStreetMap routing). Prices and times are estimates, not live. Gomy does not check stairs, lifts or kerbs.</span>
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==========================================================
+             SCREEN: JOURNEY (active guidance, prototype)
+             ========================================================== -->
+        </div>
+    </div>
+    <div class="phone-col">
+      <p class="phone-label">4. Journey (Live)</p>
+      <p class="phone-sub">Map-first guidance, live GPS movement only</p>
+      <div class="phone-frame"><section class="screen screen-active" id="screen-journey" data-screen="journey">
+                    <div class="journey-live">
+            <div id="journeyMap" class="live-map live-map-journey" role="img" aria-label="Live journey map"></div>
+
+            <!-- Top overlay -->
+            <div class="live-topbar">
+              <button class="map-back-btn" id="btnEndJourney" aria-label="End journey">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <div class="live-pill">
+                <span class="live-pill-dot" aria-hidden="true"></span>
+                <span id="journeyPillText">Waiting for location</span>
+                <button class="live-pill-action" id="btnRetryLocation" type="button" style="display:none;">Enable</button>
+              </div>
+              <button class="map-back-btn" id="btnJourneyQuiet" aria-label="Mute guidance" aria-pressed="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15 9a4 4 0 0 1 0 6"/></svg>
+              </button>
+            </div>
+
+            <!-- Compact instruction card -->
+            <div class="live-instruction" id="journeyInstruction">
+              <div class="live-instruction-icon" id="journeyInstructionIcon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2"/></svg>
+              </div>
+              <div class="live-instruction-text">
+                <p class="live-instruction-distance" id="journeyStepDistance">Now</p>
+                <p class="live-instruction-action" id="journeyStepAction">Walk to Muzium Negara</p>
+                <p class="live-instruction-meta" id="journeyStepMeta">40 m · about 3 min · covered walkway ahead</p>
+              </div>
+            </div>
+
+            <!-- Compact bottom sheet -->
+            <div class="live-sheet">
+              <div class="live-sheet-handle" aria-hidden="true"></div>
+              <div class="live-sheet-main">
+                <div class="live-sheet-left">
+                  <div class="live-eta-row">
+                    <span class="live-eta-value" id="journeyEta">19</span>
+                    <span class="live-eta-unit">min</span>
+                    <span class="live-eta-dot" aria-hidden="true"></span>
+                    <span class="live-eta-dest" id="journeySub">to Bukit Bintang</span>
+                  </div>
+                  <p class="live-next" id="journeyNext">Next: Take Kajang line to Bukit Bintang</p>
+                </div>
+                <button class="live-end-btn" id="btnEndJourneySecondary">End</button>
+              </div>
+              <div class="live-progress" aria-label="Journey progress">
+                <div class="live-progress-bar"><span class="live-progress-fill" id="journeyProgressFill" style="width:8%"></span></div>
+                <div class="live-progress-meta">
+                  <span id="journeyProgressText">Step 1 of 3</span>
+                  <span id="journeyArrival">Moves when you move</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="map-attribution map-attribution-live">
+              <span>© OpenStreetMap contributors</span>
+            </div>
+          </div></section>
+
+      </div>
+
+      </div>
+    </div>
+  </div>
+  <p class="export-note">Gomy prototype layout export · OpenStreetMap map data in live app · Estimates not live · Stairs/lifts/kerbs not checked</p>
+</div>
+<script>
+/* replace live leaflet map divs with static placeholders for clean export */
+document.querySelectorAll('.live-map').forEach(function(el){
+  var ph = document.createElement('div');
+  ph.className='map-placeholder';
+  ph.innerHTML = '<svg viewBox="0 0 430 380" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">'
+    + '<rect width="430" height="380" fill="#DCEBE5"/>'
+    + '<path d="M0 90 L430 90 M0 180 L430 180 M0 270 L430 270 M70 0 L70 380 M160 0 L160 380 M260 0 L260 380 M360 0 L360 380" stroke="#C8D8D1" stroke-width="6"/>'
+    + '<path d="M0 140 L430 120 M0 240 L430 260 M110 0 L130 380 M300 0 L280 380" stroke="#EDF3EF" stroke-width="10"/>'
+    + '<path d="M120 300 L120 220 L180 180 L240 170 L300 200 L330 260" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>'
+    + '<path d="M120 300 L120 220 L180 180 L240 170 L300 200 L330 260" fill="none" stroke="#1D4ED8" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 8"/>'
+    + '<circle cx="120" cy="300" r="9" fill="#1D4ED8" stroke="#fff" stroke-width="3"/><circle cx="120" cy="300" r="18" fill="#1D4ED8" fill-opacity="0.12"/>'
+    + '<circle cx="330" cy="260" r="8" fill="#13213C" stroke="#fff" stroke-width="3"/>'
+    + '<g font-family="Overpass,sans-serif" font-size="10" font-weight="700">'
+    + '<rect x="92" y="270" rx="6" ry="6" width="58" height="22" fill="rgba(255,255,255,0.96)" stroke="#D7E3DE"/>'
+    + '<text x="121" y="285" text-anchor="middle" fill="#22384A">You are here</text>'
+    + '<rect x="292" y="232" rx="6" ry="6" width="76" height="22" fill="rgba(255,255,255,0.96)" stroke="#D7E3DE"/>'
+    + '<text x="330" y="247" text-anchor="middle" fill="#22384A">To: Bukit Bintang</text>'
+    + '</g>'
+    + '</svg>'
+    + '<div class="map-placeholder-label">Live OSM map (interactive in prototype)</div>';
+  el.parentNode.replaceChild(ph, el);
+});
+</script>
+</body>
+</html>
