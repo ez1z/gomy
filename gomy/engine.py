@@ -5,6 +5,7 @@ import io
 import math
 import re
 import statistics
+import time
 import zipfile
 from datetime import datetime, timedelta, timezone
 from collections import defaultdict
@@ -26,6 +27,7 @@ WALK_LIMITS = {"little": 0.5, "some": 1.2, "lots": 2.5}
 MOBILITY_WALK_CAP = 0.3
 EHAIL_MAX_ACCESS_KM = 8  # max straight-line*DETOUR for an ehail leg to/from a station
 WALK_MAX_ACCESS_KM = 2.5
+PLAN_DEADLINE_S = 20     # after this, remaining street legs use straight-line estimates
 TINY_WALK_KM = 0.03      # straight-line walks shorter than this are not routed
 RM_PER_MIN = {"budget": 6.0, "mix": 2.0, "fastest": 0.5}   # minutes one ringgit is worth
 RAIN_PENALTY_MIN_PER_KM = 15
@@ -331,6 +333,7 @@ NOTICE_OVER_LIMIT = "Every route needs more walking than you chose."
 NOTICE_NONE = "No route found with these choices. Allow Grab/Bolt or more walking."
 NOTICE_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short."
 NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed now."
+_clock = time.monotonic
 MODE_LABEL = {"ehail": "Grab/Bolt", "train": "Train"}
 PATTERNS = [("walk", "walk"), ("ehail", "walk"), ("walk", "ehail"), ("ehail", "ehail")]
 
@@ -473,6 +476,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     use_train = prefs.get("train", True)
     use_ehail = prefs.get("ehail", True)
     o, d = (olat, olon), (dlat, dlon)
+    deadline = _clock() + PLAN_DEADLINE_S
 
     # weather
     if prefs.get("simulate_rain"):
@@ -530,8 +534,14 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     def routed(mode, a, b):
         key = ("foot" if mode == "walk" else "car", tuple(a), tuple(b))
         if key not in route_cache:
+            if _clock() > deadline:
+                return None  # out of time: straight-line estimate (not cached)
             route_cache[key] = services.route(key[0], a, b)
         return route_cache[key]
+
+    # A long walk-only trip is always filtered out by the walk limit when anything else
+    # exists, so do not spend a router call on it.
+    skip_walk_only = len(candidates) > 1 and haversine_km(o, d) > WALK_MAX_ACCESS_KM
 
     options = []
     for specs in candidates:
@@ -542,9 +552,10 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 continue
             mode, a, b = s
             tiny = mode == "walk" and haversine_km(a, b) < TINY_WALK_KM
-            leg = _street_leg(mode, a, b, None if tiny else routed(mode, a, b))
+            skip = skip_walk_only and specs is candidates[0]
+            leg = _street_leg(mode, a, b, None if tiny or skip else routed(mode, a, b))
             if mode == "walk":
-                cov_km, cov_paths = (0.0, []) if tiny else services.measure_cover(leg["path"])
+                cov_km, cov_paths = (0.0, []) if tiny or skip else services.measure_cover(leg["path"])
                 leg["covered_share"] = (
                     round(min(1.0, cov_km / leg["km"]), 2) if leg["km"] > 0 else 0.0)
                 leg["covered_paths"] = cov_paths

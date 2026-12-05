@@ -87,6 +87,10 @@ class PhotoTooLarge(Exception):
     pass
 
 
+class PhotoTooManyPixels(Exception):
+    """Decoded size above MAX_PIXELS (distinct from BadPhoto: the file is a real image)."""
+
+
 def _iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -163,15 +167,18 @@ def process_photo(data):
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             img = Image.open(io.BytesIO(data))
             if img.width * img.height > MAX_PIXELS:
-                raise BadPhoto()
+                raise PhotoTooManyPixels()
             img.load()
             img = ImageOps.exif_transpose(img)
             img = img.convert("RGB")
-    except BadPhoto:
+    except (BadPhoto, PhotoTooManyPixels):
         raise
+    except (Image.DecompressionBombWarning, Image.DecompressionBombError):
+        raise PhotoTooManyPixels()
     except Exception:
         raise BadPhoto()
     img.thumbnail((1600, 1600))
+    img.info.clear()  # drop JPEG comments and any other carried-over metadata
     out = io.BytesIO()
     img.save(out, "JPEG", quality=85)  # no exif= argument: metadata is dropped
     return out.getvalue()

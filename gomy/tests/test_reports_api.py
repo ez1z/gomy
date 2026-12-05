@@ -127,7 +127,7 @@ def test_bomb_via_api_422_and_limited_client_not_decoded(client, monkeypatch):
     buf = io.BytesIO()
     Image.new("1", (12000, 12000)).save(buf, "PNG")
     r = _post(client, files={"photo": ("a.png", buf.getvalue(), "image/png")})
-    assert r.status_code == 422
+    assert r.status_code == 422 and r.json()["detail"] == "That photo is too large. Try a smaller one."
     for _ in range(5):
         _post(client)
     calls = []
@@ -200,3 +200,12 @@ def test_plan_attaches_reports(client, monkeypatch):
     j = client.get("/api/plan", params={"olat": 3.13, "olon": 101.69, "dlat": 3.15, "dlon": 101.71}).json()
     assert [r["id"] for r in j["options"][0]["reports"]] == [rep["id"]]
     assert engine.NOTICE_REPORTS in j["notices"]
+
+
+def test_photo_over_25mp_vs_non_image(client):
+    buf = io.BytesIO()
+    Image.new("1", (6000, 5000)).save(buf, "PNG")
+    r = _post(client, files={"photo": ("a.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 422 and r.json()["detail"] == "That photo is too large. Try a smaller one."
+    r = _post(client, files={"photo": ("a.txt", b"hello", "text/plain")})
+    assert r.status_code == 422 and r.json()["detail"] == "Photo must be an image."

@@ -68,8 +68,25 @@ def test_decompression_bomb_rejected():
     buf = io.BytesIO()
     Image.new("1", (12000, 12000)).save(buf, "PNG")
     assert len(buf.getvalue()) < 100_000
-    with pytest.raises(store.BadPhoto):
+    with pytest.raises(store.PhotoTooManyPixels):
         store.process_photo(buf.getvalue())
+
+
+def test_over_25mp_is_distinct_from_bad_photo():
+    buf = io.BytesIO()
+    Image.new("1", (6000, 5000)).save(buf, "PNG")  # 30 MP, below Pillow's bomb warning
+    with pytest.raises(store.PhotoTooManyPixels):
+        store.process_photo(buf.getvalue())
+    assert not issubclass(store.PhotoTooManyPixels, store.BadPhoto)
+
+
+def test_jpeg_comment_does_not_survive():
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(buf, "JPEG", comment=b"secret")
+    assert Image.open(io.BytesIO(buf.getvalue())).info.get("comment") == b"secret"
+    out = store.process_photo(buf.getvalue())
+    assert "comment" not in Image.open(io.BytesIO(out)).info
+    assert b"secret" not in out
 
 
 def test_no_orphan_photo_on_insert_failure(tmp_path, monkeypatch):

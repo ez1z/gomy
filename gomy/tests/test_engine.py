@@ -280,3 +280,39 @@ def test_unrouted_notice_only_for_returned_options():
     res, _ = run(prefs(train=False, walk="little"), FootFails())
     assert [o["name"] for o in res["options"]] == ["Grab/Bolt"]
     assert engine.NOTICE_UNROUTED not in res["notices"]
+
+
+def test_plan_deadline_makes_remaining_legs_unrouted(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(engine, "_clock", lambda: now[0])
+
+    class Slow(FakeServices):
+        def route(self, profile, a, b):
+            r = super().route(profile, a, b)
+            now[0] += 21  # the first routed leg uses up the whole 20 s budget
+            return r
+
+    res, svc = run(svc=Slow())
+    assert len(svc.route_calls) == 1
+    assert engine.NOTICE_UNROUTED in res["notices"]
+    legs = [l for o in res["options"] for l in o["legs"] if l["mode"] in ("walk", "ehail")]
+    assert any(l["routed"] is False for l in legs)
+    assert all(l["min"] >= 1 and len(l["path"]) == 2 for l in legs if not l["routed"])
+
+
+def test_long_walk_only_leg_is_not_routed_when_other_candidates_exist():
+    res, svc = run()  # KL Sentral -> Pavilion is about 3.3 km straight
+    assert ("foot", KL_SENTRAL, PAVILION) not in svc.route_calls
+    assert all(l["mode"] != "walk" or len(o["legs"]) > 1 for o in res["options"] for l in o["legs"])
+
+
+def test_long_walk_only_leg_is_routed_when_it_is_the_only_option():
+    res, svc = run(prefs(train=False, ehail=False))
+    assert ("foot", KL_SENTRAL, PAVILION) in svc.route_calls
+    assert res["options"][0]["legs"][0]["routed"] is True
+
+
+def test_short_walk_only_leg_is_still_routed():
+    a, b = KL_SENTRAL, (3.1370, 101.6890)
+    res, svc = run(o=a, d=b)
+    assert ("foot", a, b) in svc.route_calls

@@ -351,3 +351,72 @@ def test_rate_limit_is_per_host(monkeypatch):
     assert done == [1]  # other host not blocked
     release.set()
     t.join(2)
+
+
+# ---- circuit breaker and timeouts ----
+
+def _breaker_env(monkeypatch, behaviour):
+    """Fake clock + fake urlopen; behaviour(url, timeout) returns bytes or raises."""
+    now = [1000.0]
+    calls = []
+    monkeypatch.setattr(services, "_clock", lambda: now[0])
+    monkeypatch.setattr(services, "_sleep", lambda s: None)
+
+    def fake_urlopen(req, timeout=None):
+        calls.append((req.full_url, timeout))
+        return FakeResp(behaviour(req.full_url, timeout))
+
+    monkeypatch.setattr(services.urllib.request, "urlopen", fake_urlopen)
+    return now, calls
+
+
+def test_timeouts_per_service(monkeypatch):
+    _, calls = _breaker_env(monkeypatch, lambda u, t: b'{"code":"NoRoute","current":{}}')
+    services.route("foot", A, B)
+    services.rain_now(3.1, 101.6)
+    assert [t for _, t in calls] == [5, 4]
+    assert services.SEARCH_TIMEOUT_S == 12
+
+
+def test_breaker_skips_host_after_timeout_and_recovers(monkeypatch):
+    state = {"fail": True}
+
+    def behaviour(url, timeout):
+        if state["fail"]:
+            raise TimeoutError("timed out")
+        return json.dumps(load("walk.json")).encode()
+
+    now, calls = _breaker_env(monkeypatch, behaviour)
+    assert services.route("foot", A, B) is None
+    assert len(calls) == 1
+    # within 60 s: skipped without any request
+    now[0] += 59
+    assert services.route("foot", (3.2, 101.7), B) is None
+    assert len(calls) == 1
+    # other hosts are unaffected
+    assert services.rain_now(3.1, 101.6) is None and len(calls) == 2
+    # after 60 s the host is tried again
+    now[0] += 2
+    state["fail"] = False
+    assert services.route("foot", (3.2, 101.7), B)["routed"] is True
+    assert len(calls) == 3
+
+
+def test_breaker_trips_on_connection_error(monkeypatch):
+    def behaviour(url, timeout):
+        raise services.urllib.error.URLError("refused")
+
+    _, calls = _breaker_env(monkeypatch, behaviour)
+    services.route("foot", A, B)
+    services.route("car", A, B)
+    assert len(calls) == 1
+
+
+def test_breaker_does_not_trip_on_4xx(monkeypatch):
+    def behaviour(url, timeout):
+        raise services.urllib.error.HTTPError(url, 400, "bad", {}, None)
+
+    _, calls = _breaker_env(monkeypatch, behaviour)
+    assert services.route("foot", A, B) is None
+    assert services.route("foot", (3.2, 101.7), B) is None
+    assert len(calls) == 2

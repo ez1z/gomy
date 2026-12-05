@@ -132,6 +132,8 @@ def create_report(
         return store.create_report(type, lat, lon, note, device_id, ip, data)
     except store.PhotoTooLarge:
         raise HTTPException(413, "Photo must be 5 MB or smaller.")
+    except store.PhotoTooManyPixels:
+        raise HTTPException(422, "That photo is too large. Try a smaller one.")
     except store.BadPhoto:
         raise HTTPException(422, "Photo must be an image.")
     except store.RateLimited:

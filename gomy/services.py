@@ -23,6 +23,11 @@ HOST_INTERVALS = {
     "api.open-meteo.com": 0.0,
 }
 
+ROUTE_TIMEOUT_S = 5
+WEATHER_TIMEOUT_S = 4
+SEARCH_TIMEOUT_S = 12
+BREAKER_SECONDS = 60
+
 KV_LAT = (2.5, 3.6)
 KV_LON = (101.2, 102.0)
 COVER_RADIUS_M = 20
@@ -81,6 +86,8 @@ _search_cache = LRUCache(500)
 def clear_caches():
     for c in (_route_cache, _weather_cache, _search_cache):
         c.clear()
+    with _locks_guard:
+        _tripped.clear()
 
 
 # ---- HTTP with per-host rate limiting ----
@@ -107,11 +114,46 @@ def _throttle(host):
         _last_request[host] = _clock()
 
 
-def http_get_json(url, timeout=12):
-    _throttle(urllib.parse.urlsplit(url).hostname or "")
+class HostDown(Exception):
+    """The host's circuit breaker is open; no request was made."""
+
+
+# Per-host circuit breaker: host -> monotonic time until which it is skipped.
+_tripped = {}
+
+
+def _trip(host):
+    with _locks_guard:
+        _tripped[host] = _clock() + BREAKER_SECONDS
+
+
+def _is_down(host):
+    with _locks_guard:
+        until = _tripped.get(host)
+        if until is None:
+            return False
+        if _clock() >= until:
+            del _tripped[host]
+            return False
+        return True
+
+
+def http_get_json(url, timeout=SEARCH_TIMEOUT_S):
+    host = urllib.parse.urlsplit(url).hostname or ""
+    if _is_down(host):
+        raise HostDown(host)
+    _throttle(host)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            _trip(host)
+        raise  # 4xx: the host is up, the request was bad
+    except (urllib.error.URLError, OSError):  # timeouts and connection errors
+        _trip(host)
+        raise
 
 
 # ---- routing ----
@@ -131,7 +173,7 @@ def route(profile, a, b):
             f"https://routing.openstreetmap.de/routed-{profile}/route/v1/driving/"
             f"{a[1]},{a[0]};{b[1]},{b[0]}?overview=full&geometries=geojson"
         )
-        data = http_get_json(url)
+        data = http_get_json(url, timeout=ROUTE_TIMEOUT_S)
         if data.get("code") != "Ok":
             return None
         r = data["routes"][0]
@@ -159,7 +201,7 @@ def rain_now(lat, lon):
             f"https://api.open-meteo.com/v1/forecast?latitude={key[0]}&longitude={key[1]}"
             "&current=precipitation,rain,showers,weather_code"
         )
-        cur = http_get_json(url)["current"]
+        cur = http_get_json(url, timeout=WEATHER_TIMEOUT_S)["current"]
         raining = bool((cur.get("precipitation") or 0) > 0 or cur.get("weather_code") in RAIN_CODES)
     except Exception:
         return None

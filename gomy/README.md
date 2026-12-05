@@ -43,7 +43,23 @@ cd gomy
 
 ### B. Laptop with a public HTTPS link (best for phones)
 
-Start uvicorn with `GOMY_PROXY_HOPS=1` (command above), then in another terminal:
+Start uvicorn with `GOMY_PROXY_HOPS=1` set, then in another terminal start the tunnel.
+
+bash:
+
+```
+cd gomy
+GOMY_PROXY_HOPS=1 .venv/Scripts/python -m uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+PowerShell:
+
+```
+cd gomy
+$env:GOMY_PROXY_HOPS="1"; .venv\Scripts\python -m uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+Tunnel:
 
 ```
 cloudflared tunnel --url http://localhost:8000
@@ -84,6 +100,7 @@ curl -X POST -H "X-Admin-Token: $GOMY_ADMIN_TOKEN" https://YOUR-HOST/api/reports
 
 - Run each demo trip once so its routes are cached.
 - Restarting the server clears the cache.
+- Seed the demo report with `python tools/seed_demo.py` (from `gomy`; respects `GOMY_DB`). It adds one "no shelter" report near Bukit Bintang station for the KL Sentral to Bukit Bintang trip, and skips itself if it already exists.
 - Keep a screen recording in case the Wi-Fi fails.
 
 ## Known limits
