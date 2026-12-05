@@ -90,6 +90,13 @@ def plan(
     return result
 
 
+@app.get("/api/buses/near")
+def buses_near(lat: float = Query(..., ge=MY_LAT[0], le=MY_LAT[1]),
+               lon: float = Query(..., ge=MY_LON[0], le=MY_LON[1]),
+               km: float = Query(0.5, gt=0, le=1.5)):
+    return {"state": bus.area_state([(lat, lon)]), "stops": bus.near((lat, lon), km)}
+
+
 @app.get("/api/search")
 def search(q: str = Query(...)):
     q = q.strip()
