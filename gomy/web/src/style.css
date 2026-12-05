@@ -125,8 +125,8 @@ img, svg { display: block; }
   color: #1F4D5F;
 }
 .small-btn-icon {
-  width: 38px;
-  min-width: 38px;
+  width: var(--tap);
+  min-width: var(--tap);
   padding: 0;
   display: inline-flex;
   align-items: center;
