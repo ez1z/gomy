@@ -118,6 +118,8 @@ def test_feeds_for_only_picks_feeds_in_the_area(monkeypatch):
     monkeypatch.setattr(bus, "start_background_load", lambda ids: started.append(list(ids)))
     monkeypatch.setattr(bus, "_feeds", {})
     monkeypatch.setattr(bus, "_status", {})
+    monkeypatch.setattr(bus, "_failures", {})
+    monkeypatch.setattr(bus, "_next_retry", {})
     assert bus.feeds_for([(3.14, 101.69)]) == []
     assert started == [["rapid-bus-kl", "rapid-bus-mrtfeeder"]]
     started.clear()
@@ -129,6 +131,8 @@ def test_load_marks_failed_without_network(monkeypatch, tmp_path):
     monkeypatch.setattr(bus, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(bus, "_status", {})
     monkeypatch.setattr(bus, "_feeds", {})
+    monkeypatch.setattr(bus, "_failures", {})
+    monkeypatch.setattr(bus, "_next_retry", {})
 
     def boom(*a, **k):
         raise OSError("offline")
@@ -142,11 +146,76 @@ def test_load_uses_cached_zip(monkeypatch, tmp_path):
     monkeypatch.setattr(bus, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(bus, "_status", {})
     monkeypatch.setattr(bus, "_feeds", {})
+    monkeypatch.setattr(bus, "_failures", {})
+    monkeypatch.setattr(bus, "_next_retry", {})
     (tmp_path / "rapid-bus-kl.zip").write_bytes(gtfs_zip())
     monkeypatch.setattr(bus.urllib.request, "urlopen", lambda *a, **k: 1 / 0)
     bus.load("rapid-bus-kl")
     assert bus.status()["rapid-bus-kl"] == "ready"
     assert bus._feeds["rapid-bus-kl"].operator == "Rapid KL"
+
+
+def test_failed_feed_retries_after_backoff(monkeypatch, tmp_path):
+    monkeypatch.setattr(bus, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(bus, "_status", {})
+    monkeypatch.setattr(bus, "_feeds", {})
+    monkeypatch.setattr(bus, "_failures", {})
+    monkeypatch.setattr(bus, "_next_retry", {})
+    now = [100.0]
+    monkeypatch.setattr(bus, "_clock", lambda: now[0])
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self):
+            return gtfs_zip()
+
+    def urlopen(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("temporary failure")
+        return Response()
+
+    monkeypatch.setattr(bus.urllib.request, "urlopen", urlopen)
+    bus.load("rapid-bus-kl")
+    assert bus.status()["rapid-bus-kl"] == "failed"
+    now[0] += bus.RETRY_BASE_S + 1
+    bus.load("rapid-bus-kl")
+    assert bus.status()["rapid-bus-kl"] == "ready"
+    assert len(calls) == 2
+    assert bus._failures == {} and bus._next_retry == {}
+
+
+def test_failed_feed_is_not_retried_before_backoff(monkeypatch, tmp_path):
+    monkeypatch.setattr(bus, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(bus, "_status", {})
+    monkeypatch.setattr(bus, "_feeds", {})
+    monkeypatch.setattr(bus, "_failures", {})
+    monkeypatch.setattr(bus, "_next_retry", {})
+    monkeypatch.setattr(bus, "_clock", lambda: 100.0)
+    calls = []
+
+    def urlopen(*args, **kwargs):
+        calls.append(1)
+        raise OSError("offline")
+
+    monkeypatch.setattr(bus.urllib.request, "urlopen", urlopen)
+    bus.load("rapid-bus-kl")
+    bus.load("rapid-bus-kl")
+    assert bus.status()["rapid-bus-kl"] == "failed"
+    assert len(calls) == 1
+
+
+def test_retry_delay_grows_and_caps():
+    assert bus._retry_delay(1) == bus.RETRY_BASE_S
+    assert bus._retry_delay(2) == bus.RETRY_BASE_S * bus.RETRY_FACTOR
+    assert bus._retry_delay(7) == bus.RETRY_MAX_S
+    assert bus._retry_delay(20) == bus.RETRY_MAX_S
 
 
 # ---- planner integration ----
@@ -251,6 +320,8 @@ def test_stop_codes_are_dropped():
 def test_area_state(monkeypatch):
     monkeypatch.setattr(bus, "_status", {"rapid-bus-kl": "ready", "rapid-bus-mrtfeeder": "loading",
                                          "rapid-bus-penang": "failed", "mybas-kuching": "ready"})
+    monkeypatch.setattr(bus, "_failures", {})
+    monkeypatch.setattr(bus, "_next_retry", {})
     assert bus.area_state([(3.14, 101.69)]) == "loading"
     assert bus.area_state([(5.41, 100.33)]) == "failed"
     assert bus.area_state([(1.55, 110.36)]) == "ready"

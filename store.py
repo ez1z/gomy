@@ -24,13 +24,17 @@ TRIP_LIMIT_PER_HOUR = 30
 VOTE_LIMIT_PER_HOUR = 60
 MAX_PIXELS = 25_000_000
 RESOLVE_MIN_GONE = 3
-_IP_KEY = secrets.token_bytes(32)  # per process: raw IPs are never stored
 
 _lock = threading.RLock()
 _conn = None
 _uploads = None
+_ip_key = None
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (
+    k TEXT PRIMARY KEY,
+    v TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reports (
     id TEXT PRIMARY KEY,
     type TEXT NOT NULL,
@@ -96,8 +100,42 @@ def _iso(dt):
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _load_ip_key():
+    """Return the stable HMAC key, preferring an explicitly configured key."""
+    global _ip_key
+    with _lock:
+        configured = os.environ.get("GOMY_IP_KEY")
+        if configured is not None:
+            try:
+                key = bytes.fromhex(configured)
+            except ValueError as e:
+                raise RuntimeError("GOMY_IP_KEY must be exactly 64 hexadecimal characters") from e
+            if len(configured) != 64 or len(key) != 32:
+                raise RuntimeError("GOMY_IP_KEY must be exactly 64 hexadecimal characters (32 bytes)")
+            _ip_key = key
+            return key
+        if _ip_key is not None:
+            return _ip_key
+
+        db = _db()
+        row = db.execute("SELECT v FROM meta WHERE k = 'ip_key'").fetchone()
+        if row is None:
+            with db:
+                db.execute("INSERT OR IGNORE INTO meta (k, v) VALUES ('ip_key', ?)",
+                           (secrets.token_bytes(32).hex(),))
+            row = db.execute("SELECT v FROM meta WHERE k = 'ip_key'").fetchone()
+        try:
+            key = bytes.fromhex(row["v"])
+        except (TypeError, ValueError) as e:
+            raise RuntimeError("stored ip_key must be 64 hexadecimal characters") from e
+        if len(key) != 32:
+            raise RuntimeError("stored ip_key must be exactly 32 bytes")
+        _ip_key = key
+        return key
+
+
 def ip_hash(ip):
-    return hmac.new(_IP_KEY, str(ip).encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_load_ip_key(), str(ip).encode(), hashlib.sha256).hexdigest()
 
 
 def _now():
@@ -106,8 +144,9 @@ def _now():
 
 def init(db_path=None, uploads_dir=None):
     """(Re)open the database. Reads GOMY_DB / GOMY_UPLOADS when args are None."""
-    global _conn, _uploads
+    global _conn, _uploads, _ip_key
     with _lock:
+        _ip_key = None
         if _conn is not None:
             _conn.close()
         db_path = db_path or os.environ.get("GOMY_DB") or "gomy.db"
@@ -116,14 +155,16 @@ def init(db_path=None, uploads_dir=None):
         _conn.row_factory = sqlite3.Row
         with _conn:
             _conn.executescript(_SCHEMA)
+        _load_ip_key()
 
 
 def close():
-    global _conn
+    global _conn, _ip_key
     with _lock:
         if _conn is not None:
             _conn.close()
             _conn = None
+        _ip_key = None
 
 
 def _db():
