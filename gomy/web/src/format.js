@@ -18,17 +18,168 @@ export function stationName(s) {
     });
 }
 
-// Weather line. Never claims "No rain" unless the server said it knows.
+// Weather line. Prefers the server's trip summary; never claims "No rain" unless the server said it knows.
 export function rainText(weather) {
+  const summary = typeof weather?.summary === "string" ? weather.summary.trim() : "";
+  if (summary) return summary;
   if (weather?.simulated) return "Simulated rain";
   if (!weather || weather.known === false) return "Weather unavailable";
   if (weather.raining) return "Raining at your start now";
   return "No rain at your start now";
 }
 
-// Rain styling applies to real rain and to the simulated demo rain.
+// Rain styling applies to real rain, the simulated demo rain and any trip weather watch or warning.
 export function isRainy(weather) {
-  return !!(weather?.raining || weather?.simulated);
+  return !!(weather?.raining || weather?.simulated || weather?.level === "watch" || weather?.level === "warning");
+}
+
+// Trip weather and departure time. All times are Kuala Lumpur time.
+
+export const KL_TZ = "Asia/Kuala_Lumpur";
+export const DEPART_MAX_HOURS = 72;
+export const MSG_DEPART_PAST = "That time has passed. Pick a later time.";
+export const MSG_DEPART_FAR = "Pick a time within the next 3 days.";
+
+// "2026-12-05T17:40:00+08:00" -> "5:40pm"; "...T18:00..." -> "6pm". Reads hh:mm straight
+// from the string (the server already sends KL time), so the device zone does not matter.
+export function clockLabel(iso) {
+  const m = /T(\d{2}):(\d{2})/.exec(String(iso ?? ""));
+  if (!m) return "";
+  const h = Number(m[1]);
+  const min = m[2];
+  if (h > 23 || Number(min) > 59) return "";
+  const suffix = h < 12 ? "am" : "pm";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return min === "00" ? `${h12}${suffix}` : `${h12}:${min}${suffix}`;
+}
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// "YYYY-MM-DD" from an ISO string, or "".
+function isoDate(iso) {
+  const m = /^(\d{4}-\d{2}-\d{2})T/.exec(String(iso ?? ""));
+  return m ? m[1] : "";
+}
+
+// Clock time, with a short weekday ("Sat 5:30pm") when the date is not `today` ("YYYY-MM-DD").
+function dayClock(iso, today) {
+  const clock = clockLabel(iso);
+  if (!clock) return "";
+  const d = isoDate(iso);
+  if (!today || !d || d === today) return clock;
+  const [y, mo, da] = d.split("-").map(Number);
+  return `${DAYS[new Date(Date.UTC(y, mo - 1, da)).getUTCDay()]} ${clock}`;
+}
+
+// "Leave 5:30pm · Arrive 6:05pm". Either half is left out when its time is missing.
+// With `today` ("YYYY-MM-DD", KL), a time on another day gets its weekday.
+export function departLabel(depart, arrive, today = "") {
+  const leave = dayClock(depart, today);
+  const reach = dayClock(arrive, today);
+  return [leave && `Leave ${leave}`, reach && `Arrive ${reach}`].filter(Boolean).join(" \u00b7 ");
+}
+
+const HAZARD_LABELS = {
+  rain: "Rain",
+  downpour: "Heavy rain",
+  storm: "Storm",
+  heat: "Hot",
+  uv: "High UV",
+  haze: "Haze",
+  wind: "Windy",
+};
+
+export function hazardLabel(kind) {
+  return HAZARD_LABELS[kind] ?? "Weather";
+}
+
+// Hazards that have something to show; tolerates a missing or malformed list.
+export function hazardList(list) {
+  return (Array.isArray(list) ? list : []).filter((h) => h && typeof h === "object" && h.kind);
+}
+
+// Up to `max` badges for an option card: warnings before watches, otherwise the
+// server's order, one badge per label. Each is { kind, label, level }.
+export function hazardBadges(option, max = 2) {
+  const list = hazardList(option?.hazards);
+  const sorted = [...list.filter((h) => h.level === "warning"), ...list.filter((h) => h.level !== "warning")];
+  const out = [];
+  const seen = new Set();
+  for (const h of sorted) {
+    const label = hazardLabel(h.kind);
+    if (seen.has(label)) continue;
+    seen.add(label);
+    out.push({ kind: h.kind, label, level: h.level === "warning" ? "warning" : "watch" });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+const klFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: KL_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+// A Date as "YYYY-MM-DDTHH:MM" in KL time (the datetime-local format), whatever the device zone.
+export function klLocalIso(date) {
+  const parts = {};
+  for (const p of klFormat.formatToParts(date)) parts[p.type] = p.value;
+  const hour = parts.hour === "24" ? "00" : parts.hour;
+  return `${parts.year}-${parts.month}-${parts.day}T${hour}:${parts.minute}`;
+}
+
+// The departure chips. `minutes` is the offset from now for the relative chips.
+export const DEPART_CHOICES = [
+  { id: "now", label: "Now" },
+  { id: "in30", label: "In 30 min", minutes: 30 },
+  { id: "in60", label: "In 1 hour", minutes: 60 },
+  { id: "pick", label: "Pick a time" },
+];
+
+// The chips with what each would send right now: `depart` is a KL "YYYY-MM-DDTHH:MM"
+// string, or null for "Now" (and for "Pick a time", whose value comes from the input).
+export function departOptions(nowDate) {
+  return DEPART_CHOICES.map((c) => ({
+    ...c,
+    depart: c.minutes ? klLocalIso(new Date(nowDate.getTime() + c.minutes * 60000)) : null,
+  }));
+}
+
+// Limits for the "Pick a time" input: now .. now + 72 h, KL time.
+export function departBounds(nowDate) {
+  return {
+    min: klLocalIso(nowDate),
+    max: klLocalIso(new Date(nowDate.getTime() + DEPART_MAX_HOURS * 3600000)),
+  };
+}
+
+// The `depart` to send for a chip choice, or null for "now". An empty pick means now.
+export function resolveDepart(choice, picked, nowDate) {
+  if (choice === "pick") return picked ? picked : null;
+  const c = departOptions(nowDate).find((o) => o.id === choice);
+  return c?.depart ?? null;
+}
+
+// A key that changes only when the departure the user asked for changes. Relative chips
+// stay one key, so their time is worked out afresh each time a plan starts.
+export function departKey(choice, picked) {
+  if (choice === "pick") return picked ? `at:${picked}` : "now";
+  return DEPART_CHOICES.some((c) => c.id === choice) ? choice : "now";
+}
+
+// Message for a picked time outside the range the server takes (from 10 minutes ago to
+// now + 72 h), else "". Same words as the server.
+export function departError(picked, nowDate) {
+  if (!picked) return "";
+  const { max } = departBounds(nowDate);
+  if (picked < klLocalIso(new Date(nowDate.getTime() - 10 * 60000))) return MSG_DEPART_PAST;
+  if (picked > max) return MSG_DEPART_FAR;
+  return "";
 }
 
 function rm(n) {
@@ -167,7 +318,8 @@ function joinMeta(...parts) {
   return parts.filter(Boolean).join(" \u00b7 ");
 }
 
-// Rows for the expanded "Steps" list of the selected option.
+// Rows for the expanded "Steps" list of the selected option. A leg's weather hazards go on
+// its last row (`hazards`, possibly empty).
 export function stepRows(option) {
   const legs = option?.legs ?? [];
   const rows = [];
@@ -187,6 +339,7 @@ export function stepRows(option) {
           color: hexColor(s.color),
           min: first ? min : 0,
           end: lastPoint(s.path),
+          hazards: j === leg.segments.length - 1 ? hazardList(leg.hazards) : [],
         });
       });
     } else if (leg.mode === "ehail") {
@@ -200,6 +353,7 @@ export function stepRows(option) {
         color: null,
         min,
         end: lastPoint(leg.path),
+        hazards: hazardList(leg.hazards),
       });
     } else {
       const pct = Math.round((leg.covered_share || 0) * 100);
@@ -213,6 +367,7 @@ export function stepRows(option) {
         color: null,
         min,
         end: lastPoint(leg.path),
+        hazards: hazardList(leg.hazards),
       });
     }
   });
