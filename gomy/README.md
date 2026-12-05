@@ -2,6 +2,8 @@
 
 Gomy is a hackathon trip planner for the Klang Valley. It plans door-to-door trips that combine walking, Rapid KL rail and Grab/Bolt rides, and shows prices and times as estimates only.
 
+Live demo: https://gomy-bnit.onrender.com (Render free plan, so the first visit after idle takes about a minute).
+
 ## Run the backend
 
 ```
@@ -69,13 +71,13 @@ HTTPS makes "My location" work on phones. Anyone with the link can reach the app
 
 ### C. Render free web service
 
-`render.yaml` defines the service (rootDir `gomy`, Python). Or create it by hand:
+`gomy/render.yaml` is a Render Blueprint (free plan, Python 3.14.2, rootDir `gomy`); set the Blueprint path to `gomy/render.yaml`. Pushes to `main` auto-deploy. Or create the service by hand:
 
 - Build: `pip install -r requirements.txt`
 - Start: `uvicorn app:app --host 0.0.0.0 --port $PORT`
 - Env: `GOMY_PROXY_HOPS=1`
 
-It sleeps after 15 minutes idle and waking takes up to a minute. Not tested on Render yet. The free tier has an ephemeral disk, so the database and photos are lost on restart and redeploy.
+Deployed and working on Render since 2026-12-05. It sleeps after 15 minutes idle and waking takes up to a minute. The free tier has an ephemeral disk, so the database and photos are lost on restart and redeploy.
 
 ### Client IP behind a proxy
 
@@ -116,5 +118,5 @@ curl -X POST -H "X-Admin-Token: $GOMY_ADMIN_TOKEN" https://YOUR-HOST/api/reports
 | Free services are for light use | Not fit for real users. Open-Meteo is free for non-commercial use only | Open: self-host or pay |
 | Rate-limit windows reset on restart | Limits use a per-process IP-hash key, so a restart clears them | Open |
 | SQLite file and uploads are lost on Render free | Reports and shared trips vanish on restart or redeploy | Open: persistent disk or a managed database |
-| This GitHub repo uses the SHA-256 object format | Some hosts (possibly Render) may not clone it | If a Render deploy fails at clone, mirror to a SHA-1 repo |
+| This GitHub repo uses the SHA-256 object format | Some hosts may not clone it | Render clones it fine; for other hosts, mirror to a SHA-1 repo |
 | npm registry blocked on some networks | `npm install` fails | `gomy/web/.npmrc` uses registry.yarnpkg.com |
