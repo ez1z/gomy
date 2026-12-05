@@ -365,6 +365,8 @@ NOTICE_OVER_LIMIT = "Every route needs more walking than you chose."
 NOTICE_NONE = "No route found with these choices. Allow Grab/Bolt or more walking."
 NOTICE_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short."
 NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed now."
+NOTICE_TRAINS_CLOSED = "Trains are closed at this hour (they run about 6am to midnight), so train routes are left out."
+TRAIN_CLOSED_HOURS = (0, 6)    # KL hours with no Rapid KL rail service
 _clock = time.monotonic
 MODE_LABEL = {"ehail": "Grab/Bolt", "train": "Train"}
 PATTERNS = [("walk", "walk"), ("ehail", "walk"), ("walk", "ehail"), ("ehail", "ehail")]
@@ -499,7 +501,37 @@ def _why(options):
     return f"{', '.join(parts)} than {target['name']}"
 
 
+def _dominated(b, a):
+    """True when option a is at least as good as b on time, cost, walking and exposed
+    walking, and strictly better on one of them, so b is never worth showing."""
+    pairs = ((a["minutes"], b["minutes"]), (_mean_cost(a), _mean_cost(b)),
+             (a["walk_km"], b["walk_km"]), (a.get("open_km", 0), b.get("open_km", 0)),
+             (a.get("weather_penalty", 0), b.get("weather_penalty", 0)))
+    eps = 1e-6
+    return (all(x <= y + eps for x, y in pairs)
+            and any(x < y - eps for x, y in pairs))
+
+
+def drop_dominated(options):
+    return [b for b in options
+            if not any(a is not b and _dominated(b, a) for a in options)]
+
+
+def _boards_train_when_closed(option, depart_ts):
+    t = depart_ts
+    for leg in option["legs"]:
+        if leg["mode"] == "train":
+            hour = datetime.fromtimestamp(t, KL_TZ).hour
+            return TRAIN_CLOSED_HOURS[0] <= hour < TRAIN_CLOSED_HOURS[1]
+        t += 60 * leg["min"]
+    return False
+
+
 def _badges(options):
+    """Mark the best option(s) on time, cost and walking. With a single option there is
+    nothing to compare, so it gets no badge."""
+    if len(options) < 2:
+        return
     keys = (("Fastest", lambda o: o["minutes"]), ("Cheapest", _mean_cost),
             ("Least walking", lambda o: o["walk_km"]))
     for label, key in keys:
@@ -950,8 +982,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     # exists, so do not spend a router call on it.
     skip_walk_only = len(candidates) > 1 and haversine_km(o, d) > WALK_MAX_ACCESS_KM
 
-    options = []
-    for specs in candidates:
+    def build(specs, skip):
         legs, covered = [], {}
         for s in specs:
             if s[0] == "train":
@@ -959,7 +990,6 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 continue
             mode, a, b = s
             tiny = mode == "walk" and haversine_km(a, b) < TINY_WALK_KM
-            skip = skip_walk_only and specs is candidates[0]
             leg = _street_leg(mode, a, b, None if tiny or skip else routed(mode, a, b))
             if mode == "walk":
                 cov_km, cov_paths = (0.0, []) if tiny or skip else services.measure_cover(leg["path"])
@@ -968,21 +998,34 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 leg["covered_paths"] = cov_paths
                 covered[len(legs)] = leg_cover[id(leg)] = min(cov_km, leg["km"])
             legs.append(leg)
-        options.append({"name": _option_name(legs), **_measure(legs, covered),
-                        "over_limit": False, "badges": [], "why": None, "legs": legs})
+        return {"name": _option_name(legs), **_measure(legs, covered),
+                "over_limit": False, "badges": [], "why": None, "legs": legs,
+                "_specs": specs, "_skipped": skip}
+
+    options = [build(specs, skip_walk_only and specs is candidates[0]) for specs in candidates]
 
     notices = []
+
+    # no train routes while the trains are closed, when anything else can be offered
+    closed = [op for op in options if _boards_train_when_closed(op, depart_ts)]
+    trains_dropped = bool(closed) and len(closed) < len(options)
+    if trains_dropped:
+        options = [op for op in options if op not in closed]
 
     # 4. filter by walking limit
     limit = WALK_LIMITS[walk_pref]
     if mobility:
         limit = min(limit, MOBILITY_WALK_CAP)
     kept = [op for op in options if op["walk_km"] <= limit]
-    if options and not kept:
+    over = bool(options) and not kept
+    if over:
         kept = options
-        for op in kept:
-            op["over_limit"] = True
         notices.append(NOTICE_OVER_LIMIT)
+    # a walk-only trip that was not routed (to save time) but is shown after all gets
+    # its real street path now, so it is never drawn as a straight line by choice
+    kept = [build(op["_specs"], False) if op["_skipped"] else op for op in kept]
+    for op in kept:
+        op["over_limit"] = over
     options = kept
     if any(not l["routed"] for op in options for l in op["legs"] if l["mode"] != "train"):
         notices.insert(0, NOTICE_UNROUTED)
@@ -990,13 +1033,20 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         notices.append(NOTICE_NONE)
     if mobility:
         notices.append(NOTICE_MOBILITY)
-    if use_train and 0 <= depart.hour < 6:
+    if trains_dropped:
+        notices.append(NOTICE_TRAINS_CLOSED)
+    elif any(_boards_train_when_closed(op, depart_ts) for op in options):
         notices.append(NOTICE_EARLY if depart_is_now else NOTICE_EARLY_THEN)
 
     # weather along each trip: leg times, hazards and penalties
     _apply_weather(options, wx, depart_ts, leg_cover, keep_dry)
 
     # 5-7. rank, badges, why
+    # an option that is slower, dearer and walks more than another is never shown
+    options = drop_dominated(options)
+    for op in options:
+        op.pop("_specs", None)
+        op.pop("_skipped", None)
     options.sort(key=lambda op: score(op, priority))
     if options:
         _badges(options)

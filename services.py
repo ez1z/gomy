@@ -19,6 +19,7 @@ USER_AGENT = "Gomy/0.1 (hackathon demo)"
 # Minimum seconds between requests to the same host.
 HOST_INTERVALS = {
     "routing.openstreetmap.de": 1.0,
+    "valhalla1.openstreetmap.de": 1.0,
     "nominatim.openstreetmap.org": 1.1,
     "api.open-meteo.com": 0.0,
     "air-quality-api.open-meteo.com": 0.0,
@@ -170,28 +171,90 @@ def _r5(p):
     return (round(p[0], 5), round(p[1], 5))
 
 
+VALHALLA_COSTING = {"foot": "pedestrian", "car": "auto"}
+
+
+def _decode_polyline6(text):
+    """Decode a Valhalla polyline (precision 6) into [[lat, lon], ...]."""
+    coords, index, lat, lon = [], 0, 0, 0
+    while index < len(text):
+        for which in (0, 1):
+            shift = result = 0
+            while True:
+                b = ord(text[index]) - 63
+                index += 1
+                result |= (b & 0x1F) << shift
+                shift += 5
+                if b < 0x20:
+                    break
+            delta = ~(result >> 1) if result & 1 else result >> 1
+            if which == 0:
+                lat += delta
+            else:
+                lon += delta
+        coords.append([lat / 1e6, lon / 1e6])
+    return coords
+
+
+def _route_osrm(profile, a, b):
+    url = (
+        f"https://routing.openstreetmap.de/routed-{profile}/route/v1/driving/"
+        f"{a[1]},{a[0]};{b[1]},{b[0]}?overview=full&geometries=geojson"
+    )
+    data = http_get_json(url, timeout=ROUTE_TIMEOUT_S)
+    if data.get("code") != "Ok":
+        return None
+    r = data["routes"][0]
+    return {
+        "km": r["distance"] / 1000.0,
+        "min": r["duration"] / 60.0,
+        "path": [[lat, lon] for lon, lat in r["geometry"]["coordinates"]],
+        "routed": True,
+    }
+
+
+def _route_valhalla(profile, a, b):
+    body = {
+        "locations": [{"lat": a[0], "lon": a[1]}, {"lat": b[0], "lon": b[1]}],
+        "costing": VALHALLA_COSTING[profile],
+        "directions_type": "none",
+    }
+    url = ("https://valhalla1.openstreetmap.de/route?json="
+           + urllib.parse.quote(json.dumps(body, separators=(",", ":"))))
+    data = http_get_json(url, timeout=ROUTE_TIMEOUT_S)
+    trip = data["trip"]
+    if trip.get("status", 0) != 0:
+        return None
+    path = _decode_polyline6(trip["legs"][0]["shape"])
+    if len(path) < 2:
+        return None
+    return {
+        "km": float(trip["summary"]["length"]),
+        "min": float(trip["summary"]["time"]) / 60.0,
+        "path": path,
+        "routed": True,
+    }
+
+
 def route(profile, a, b):
-    """Router result for a -> b (lat, lon), or None on any failure."""
+    """Router result for a -> b (lat, lon), or None when both street routers fail.
+
+    The OSRM server answers first; when it is slow, down or has no route, the
+    Valhalla server (a separate machine and engine) is asked instead, so one
+    busy host no longer turns every leg into a straight line."""
     key = (profile, _r5(a), _r5(b))
     hit = _route_cache.get(key)
     if hit is not None:
         return hit
-    try:
-        url = (
-            f"https://routing.openstreetmap.de/routed-{profile}/route/v1/driving/"
-            f"{a[1]},{a[0]};{b[1]},{b[0]}?overview=full&geometries=geojson"
-        )
-        data = http_get_json(url, timeout=ROUTE_TIMEOUT_S)
-        if data.get("code") != "Ok":
-            return None
-        r = data["routes"][0]
-        result = {
-            "km": r["distance"] / 1000.0,
-            "min": r["duration"] / 60.0,
-            "path": [[lat, lon] for lon, lat in r["geometry"]["coordinates"]],
-            "routed": True,
-        }
-    except Exception:
+    result = None
+    for backend in (_route_osrm, _route_valhalla):
+        try:
+            result = backend(profile, a, b)
+        except Exception:
+            result = None
+        if result is not None:
+            break
+    if result is None:
         return None
     _route_cache.set(key, result)
     return result

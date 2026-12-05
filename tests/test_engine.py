@@ -117,7 +117,7 @@ def test_badges_and_ties():
     assert b["badges"] == ["Fastest", "Least walking"]
     only = opt(5, [0, 0], 0)
     _badges([only])
-    assert only["badges"] == ["Fastest", "Cheapest", "Least walking"]
+    assert only["badges"] == []  # nothing to compare with
 
 
 def test_why_exact_format():
@@ -226,14 +226,43 @@ def test_mobility_cap_and_notice():
     assert not any("Stairs" in n for n in res2["notices"])
 
 
-def test_early_hours_notice():
-    msg = "Rapid KL trains run about 6am to midnight, so they may be closed now."
+def test_trains_left_out_while_closed():
+    def trains(res):
+        return [o for o in res["options"] if any(l["mode"] == "train" for l in o["legs"])]
+
     res, _ = run(prefs(now=datetime(2026, 12, 5, 3, 0)))
-    assert msg in res["notices"]
+    assert engine.NOTICE_TRAINS_CLOSED in res["notices"]
+    assert engine.NOTICE_EARLY not in res["notices"]
+    assert res["options"] and not trains(res)
     res, _ = run(prefs(now=datetime(2026, 12, 5, 3, 0), train=False))
-    assert msg not in res["notices"]
+    assert engine.NOTICE_TRAINS_CLOSED not in res["notices"]
     res, _ = run(prefs(now=datetime(2026, 12, 5, 6, 0)))
-    assert msg not in res["notices"]
+    assert engine.NOTICE_TRAINS_CLOSED not in res["notices"] and trains(res)
+
+
+def test_long_walk_shown_after_all_is_routed_not_straight():
+    # 3am, no Grab/Bolt, trains closed: the long walk-only trip is all that is left,
+    # so it must follow the streets rather than be a straight-line estimate
+    res, svc = run(prefs(now=datetime(2026, 12, 5, 3, 0), ehail=False, walk="little"))
+    [walk] = res["options"]
+    assert walk["name"] == "Walk" and walk["over_limit"] is True
+    assert all(l["routed"] for l in walk["legs"])
+    assert engine.NOTICE_UNROUTED not in res["notices"]
+    assert walk["badges"] == [] and walk["why"] is None
+
+
+def test_dominated_options_are_dropped():
+    walk = opt(42, [0, 0], 3.4)
+    train = opt(99, [3, 3], 3.68)          # slower, dearer, more walking
+    grab = opt(15, [10, 14], 0)
+    assert engine.drop_dominated([walk, train, grab]) == [walk, grab]
+    # a drier option is not dominated even when it is slower
+    wet = {**opt(30, [0, 0], 1.0), "weather_penalty": 15}
+    dry = {**opt(35, [0, 0], 1.0, open_km=0.1), "weather_penalty": 0}
+    assert engine.drop_dominated([wet, dry]) == [wet, dry]
+    # identical options are both kept
+    a, b = opt(10, [1, 1], 0.5), opt(10, [1, 1], 0.5)
+    assert engine.drop_dominated([a, b]) == [a, b]
 
 
 def test_unrouted_notice_and_flag():
