@@ -22,7 +22,7 @@ cd web && npm test                      # frontend (vitest)
 
 ## Plan API
 
-`GET /api/plan?olat=..&olon=..&dlat=..&dlon=..` plus the preferences (`priority`, `walk`, `keep_dry`, `mobility`, `train`, `ehail`, `simulate_rain`) and an optional `depart` (ISO date-time; no offset means Kuala Lumpur time; omitted means now; 10 minutes ago to 72 hours ahead, else 422). The reply has `options`, `notices`, `weather`, `walk_limit_km`, `depart` and `depart_is_now`. Each option has `arrive`, `hazards` and `weather_penalty`; each leg has `start`, `end` and `hazards`. Weather comes from the Open-Meteo hourly forecast and air-quality APIs (no key), cached for 15 minutes per 0.05 degree cell. Full contract: `docs/plans/2026-12-05-trip-weather.md`.
+`GET /api/plan?olat=..&olon=..&dlat=..&dlon=..` plus the preferences (`priority`, `walk`, `keep_dry`, `mobility`, `train`, `ehail`, `simulate_rain`) and an optional `depart` (ISO date-time; no offset means Kuala Lumpur time; omitted means now; 10 minutes ago to 72 hours ahead, else 422). The reply has `options`, `notices`, `weather`, `walk_limit_km`, `depart` and `depart_is_now`. Each option has `arrive`, `hazards` and `weather_penalty`; each leg has `start`, `end` and `hazards`. Weather comes from the Open-Meteo hourly forecast and air-quality APIs (no key), cached for 15 minutes per 0.05 degree cell. If Open-Meteo fails, the server falls back to the MET Norway forecast (also no key); `GET /api/health` shows which source answered last. The browser also fetches its own Open-Meteo forecast for the rain card on the planner. Full contract: `docs/plans/2026-12-05-trip-weather.md`.
 
 ## Frontend dev server
 
