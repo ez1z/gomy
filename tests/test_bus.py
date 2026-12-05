@@ -388,3 +388,47 @@ def test_wait_ready_gives_up(monkeypatch):
     monkeypatch.setattr(bus, "_clock", lambda: next(t))
     monkeypatch.setattr(bus.time, "sleep", lambda s: None)
     bus.wait_ready([(3.14, 101.69)], timeout_s=3)
+
+
+# ---- feeder buses to a station that is walkable but far ----
+UM_CENTRAL = (3.1213, 101.6537)   # about 1.5 km from Universiti station
+APU = (3.0557071, 101.7009925)
+
+
+def feeder_services():
+    import test_engine
+    svc = test_engine.FakeServices()
+    svc.bus_calls = []
+
+    def bus_rides(a, b, depart_ts, access, limit):
+        svc.bus_calls.append((a, b))
+        if engine.haversine_km(a, b) > 5:
+            return []  # no direct bus across town, only feeders to a station
+        # a quick bus from near a to near b, leaving soon
+        ride = fake_ride((a[0] + 0.002, a[1]), (b[0] + 0.001, b[1]), wait=3, ride=6, fare=1.0)
+        return [{**ride, "board_ts": depart_ts + 60 * 12}]
+    svc.bus_rides = bus_rides
+    return svc
+
+
+def feeder_plan(**kw):
+    import test_engine
+    return engine.plan(*UM_CENTRAL, *APU, test_engine.prefs(**kw), services=feeder_services())
+
+
+def test_feeder_bus_offered_where_the_station_walk_is_long():
+    res = feeder_plan(walk="lots", ehail=False)
+    names = [op["name"] for op in res["options"]]
+    assert any(n.startswith("Bus T789 + Train") for n in names), names
+
+
+def test_feeder_bus_shown_beside_the_long_walk():
+    res = feeder_plan(walk="lots", ehail=False)
+    starts = {(op["legs"][0]["mode"], op["legs"][1]["mode"]) for op in res["options"]}
+    assert ("walk", "train") in starts and ("walk", "bus") in starts
+
+
+def test_option_that_breaks_settings_ranks_lower():
+    base = {"minutes": 40, "cost": [3, 5], "walk_km": 1.0, "legs": [{"mode": "walk"}, {"mode": "train"}]}
+    worse = {**base, "breaks": ["1.9 km walk to a stop or station"]}
+    assert engine.score(worse, "mix") == engine.score(base, "mix") + engine.BREAK_PENALTY_MIN
