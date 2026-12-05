@@ -285,16 +285,21 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                       )}
                       {times && <span className="option-times">{times}</span>}
                       <Strip option={o} />
-                      {(o.badges?.length > 0 || weatherBadges.length > 0 || wet > 0 || (overTag && o.over_limit) || o.reports?.length > 0) && (
+                      {(o.badges?.length > 0 || o.breaks?.length > 0 || weatherBadges.length > 0 || wet > 0 || (overTag && o.over_limit) || o.reports?.length > 0) && (
                         <span className="option-badges">
                           {(o.badges ?? []).map((b) => (
                             <span key={b} className="badge">{b}</span>
+                          ))}
+                          {(o.breaks ?? []).map((b) => (
+                            <span key={`break-${b}`} className="badge badge-warn">
+                              <span className="visually-hidden">Outside your settings: </span>{b}
+                            </span>
                           ))}
                           {weatherBadges.map((b) => (
                             <span key={`weather-${b.label}`} className={`badge ${b.level === "warning" ? "badge-warn" : "badge-weather"}`}>{b.label}</span>
                           ))}
                           {wet > 0 && <span className="badge badge-weather">{wet} min walk in rain</span>}
-                          {overTag && o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
+                          {overTag && o.over_limit && !(o.breaks?.length > 0) && <span className="badge badge-warn">More walking than you chose</span>}
                           {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}
                         </span>
                       )}

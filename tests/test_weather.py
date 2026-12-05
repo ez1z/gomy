@@ -20,6 +20,12 @@ HOT = {"feels": 37.2}
 FIX = Path(__file__).parent / "fixtures"
 
 
+@pytest.fixture(autouse=True)
+def no_relaxed_pass(monkeypatch):
+    # these tests look at the weather on one walk, not at the other ways to go
+    monkeypatch.setattr(engine, "RELAX_WHEN_NOTHING_FITS", False)
+
+
 def every_hour(**row):
     return {h: row for h in ALL_DAY}
 
