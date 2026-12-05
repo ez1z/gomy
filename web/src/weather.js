@@ -135,7 +135,7 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
   if (!rows.length) return null;
   const trip = windowRain(rows, depart, arrive);
   const length = Math.max(arrive - depart, 600);
-  const at = trip.peak ? hourLabel(trip.peak.t) : "";
+  const at = !trip.peak ? "" : trip.peak.t <= depart && depart < trip.peak.t + 3600 ? "as you leave" : `around ${hourLabel(trip.peak.t)}`;
   if (!isWet(trip.level)) {
     const later = windowRain(rows, arrive, arrive + 2 * 3600);
     if (trip.level === "light") {
@@ -158,7 +158,7 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
   const tip = better
     ? `${better < depart ? "Leave" : "Wait and leave"} at ${hourLabel(better)} ${better < depart ? "to beat it" : "to miss it"}, or pick a route with less open walking.`
     : "Pick a route with covered walkways or a Grab/Bolt leg to stay dry.";
-  return { level: trip.level, title: `${word} likely around ${at} (${trip.prob}%)`, tip, betterDepart: better };
+  return { level: trip.level, title: `${word} likely ${at} (${trip.prob}%)`, tip, betterDepart: better };
 }
 
 // Minutes of open-air walking in wet hours for one option, from its legs' start/end times.
