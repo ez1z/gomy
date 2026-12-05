@@ -45,7 +45,7 @@ MOBILITY_WALK_ONLY_MAX_KM = 0.5
 # When nothing fits the settings, a second pass allows these, and marks what each breaks.
 RELAX_ACCESS_KM = 2.0
 RELAX_MOBILITY_ACCESS_KM = 0.6
-RELAX_BUS_ACCESS_KM = 1.5
+RELAX_BUS_ACCESS_KM = 1.0
 OFF_MODE_PENALTY_MIN = 10
 # Each way an option breaks the settings (a long walk to a station, a mode turned off)
 # counts this many minutes against it, so the option that breaks the least comes first.
@@ -514,6 +514,18 @@ def score(option, priority, walk="some", mobility=False):
 OFF_MODE_TEXT = {"ehail": "Uses Grab/Bolt, which you turned off",
                  "train": "Uses the train, which you turned off",
                  "bus": "Uses a bus, which you turned off"}
+
+
+def _pointless_feeder(option):
+    """A bus to a train that takes longer to walk to than it rides: walking to the
+    station is about as good, so it only adds a change."""
+    legs = option["legs"]
+    for i, leg in enumerate(legs):
+        if (leg["mode"] == "bus" and 0 < i and legs[i - 1]["mode"] == "walk"
+                and any(l["mode"] == "train" for l in legs[i + 1:])
+                and legs[i - 1]["min"] > leg.get("ride_min", leg["min"])):
+            return True
+    return False
 
 
 def _spec_key(specs):
@@ -1280,6 +1292,9 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     elif over:
         kept = options
         notices.append(NOTICE_OVER_LIMIT)
+    # a feeder bus that is a longer walk away than its ride is never offered beside others
+    if any(not _pointless_feeder(op) for op in kept):
+        kept = [op for op in kept if not _pointless_feeder(op)]
     # a long walk-only trip is never offered while there is another way to go
     if any(not long_walk_only(op) for op in kept):
         kept = [op for op in kept if not long_walk_only(op)]
