@@ -1262,7 +1262,11 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         extra = [specs for specs in gather(loose_cap, True, True, bus_fn is not None,
                                            RELAX_BUS_ACCESS_KM, any_end=True)[1:]
                  if _spec_key(specs) not in seen]
-        extra = [op for op in (build(specs, False) for specs in extra) if op is not None]
+        extra = [op for op in (build(specs, False) for specs in extra)
+                 if op is not None and _access_ok(op, loose_cap * ACCESS_ROUTED_SLACK)]
+        # an option from the first pass that walks far to a station is no better
+        options = [op for op in options
+                   if len(op["legs"]) < 2 or _access_ok(op, loose_cap * ACCESS_ROUTED_SLACK)]
         relaxed = bool(extra)
         kept = options + extra
         notices.append(NOTICE_RELAXED if relaxed else NOTICE_OVER_LIMIT)
