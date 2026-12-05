@@ -119,6 +119,7 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
               onClick={() => setType(t.value)}
             >
               {t.label}
+              {t.hint && <span className="chip-hint">{t.hint}</span>}
             </button>
           ))}
         </div>
