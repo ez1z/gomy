@@ -10,7 +10,7 @@ import { loadPrefs, savePrefs, priorityLabel, DEFAULT_PREFS } from "./prefs.js";
 import { planTrip, createTrip, getTrip } from "./api.js";
 import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.js";
 import { DEMO_TRIPS, activeDemo, inKlangValley, MSG_OUTSIDE } from "./geo.js";
-import { isRainy, rainText } from "./format.js";
+import { isRainy, rainText, DEPART_CHOICES, departBounds, departError, departKey, resolveDepart } from "./format.js";
 import { firstFocusable } from "./focus.js";
 
 // The element that had focus before a dialog or report opened, or null.
@@ -45,6 +45,11 @@ export default function App() {
   const [picking, setPicking] = useState(null);
   const [pickMsg, setPickMsg] = useState({ field: null, text: "" });
   const [rain, setRain] = useState(false);
+  // Departure for this trip only (not saved): a DEPART_CHOICES id, plus the picked KL time for "pick".
+  const [departChoice, setDepartChoice] = useState("now");
+  const [departPick, setDepartPick] = useState("");
+  const departId = useId();
+  const departInputId = useId();
   const [plan, setPlan] = useState({ status: "idle", result: null, error: null });
   const [selected, setSelected] = useState(0);
   const requestId = useRef(0);
@@ -133,7 +138,9 @@ export default function App() {
     wasEditing.current = editing;
   }, [editing]);
 
-  // Plan whenever both places (or prefs, or the rain demo) change; ignore stale replies.
+  // Plan whenever both places (or prefs, the rain demo or the departure) change; ignore stale replies.
+  // Relative departures ("In 30 min") are worked out here, when the plan starts.
+  const depKey = departKey(departChoice, departPick);
   useEffect(() => {
     const id = ++requestId.current;
     if (!from || !to) {
@@ -144,7 +151,8 @@ export default function App() {
     setSelected(0);
     setTripError("");
     const ctrl = new AbortController();
-    planTrip(from, to, prefs ?? DEFAULT_PREFS, rain, ctrl.signal)
+    const depart = resolveDepart(departChoice, departPick, new Date());
+    planTrip(from, to, prefs ?? DEFAULT_PREFS, rain, ctrl.signal, depart)
       .then((result) => {
         if (id !== requestId.current) return;
         setPlan({ status: "done", result, error: null });
@@ -162,7 +170,7 @@ export default function App() {
         setPlan({ status: "error", result: null, error: e.message });
       });
     return () => ctrl.abort();
-  }, [from, to, prefs, rain]);
+  }, [from, to, prefs, rain, depKey]);
 
   const priority = prefs ? priorityLabel(prefs.priority) : "";
   const prefsLabel = `Priority: ${priority}. Change travel preferences`;
@@ -170,6 +178,9 @@ export default function App() {
   // Rain line: the planned trip's weather, else the demo switch, else nothing.
   const weather = plan.status === "done" ? plan.result?.weather : null;
   const rainInfo = weather ?? (rain ? { simulated: true } : null);
+  const departNow = new Date();
+  const pickBounds = departBounds(departNow);
+  const pickError = departChoice === "pick" ? departError(departPick, departNow) : "";
 
   function openPrefs(e) {
     prefsOpener.current = e.currentTarget;
@@ -418,6 +429,45 @@ export default function App() {
                 {picking === "from" && "Tap the map to set From"}
                 {picking === "to" && "Tap the map to set To"}
               </p>
+
+              <div className="depart-picker" role="group" aria-labelledby={departId}>
+                <p className="depart-title" id={departId}>Leave</p>
+                <div className="chip-row depart-chips">
+                  {DEPART_CHOICES.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`chip${departChoice === c.id ? " chip-on" : ""}`}
+                      aria-pressed={departChoice === c.id}
+                      onClick={() => setDepartChoice(c.id)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                {departChoice === "pick" && (
+                  <div className="depart-pick">
+                    <label className="depart-pick-label" htmlFor={departInputId}>Leave at (Kuala Lumpur time)</label>
+                    <input
+                      id={departInputId}
+                      type="datetime-local"
+                      className="field-input depart-input"
+                      min={pickBounds.min}
+                      max={pickBounds.max}
+                      value={departPick}
+                      aria-describedby={`${departInputId}-hint`}
+                      onChange={(e) => setDepartPick(e.target.value)}
+                    />
+                    <p
+                      className={pickError ? "field-error depart-pick-hint" : "depart-pick-hint"}
+                      id={`${departInputId}-hint`}
+                      aria-live="polite"
+                    >
+                      {pickError || (departPick ? "" : "Until you pick a time, routes are for leaving now.")}
+                    </p>
+                  </div>
+                )}
+              </div>
 
               <div className="demo-trips">
                 <p className="demo-trips-label">Or try a trip:</p>

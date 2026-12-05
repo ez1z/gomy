@@ -266,6 +266,7 @@ Chip (off, on), main button, small button (off, on), place field, search result 
 | `priority` | `budget`, `fastest`, `mix` |
 | `walk` | `little`, `some`, `lots` |
 | `keep_dry`, `mobility`, `train`, `ehail`, `simulate_rain` | true or false |
+| `depart` (optional) | ISO date-time. No offset means KL time. Omitted means now. Must be from 10 minutes ago to 72 hours ahead, else 422 |
 
 ### Received for each search
 
@@ -273,8 +274,10 @@ Chip (off, on), main button, small button (off, on), place field, search result 
 |---|---|
 | `options[]` | Routes, best first. Can be empty |
 | `notices[]` | Warning sentences |
-| `weather` | `raining`, `simulated`, `known` |
+| `weather` | `raining` (at the start, at departure), `simulated`, `known`, `level` (`ok`, `watch`, `warning`), `summary` (one line, or null when unknown), `hazards[]` (origin and destination during the top trip, max 4) |
 | `walk_limit_km` | Limit applied |
+| `depart` | Departure used, KL time, for example `2026-12-05T17:30:00+08:00` |
+| `depart_is_now` | False when the app sent `depart` |
 
 ### Each option
 
@@ -287,6 +290,11 @@ Chip (off, on), main button, small button (off, on), place field, search result 
 | `badges[]` | Any of Fastest, Cheapest, Least walking |
 | `over_limit` | Walks more than chosen |
 | `legs[]` | Parts of the trip, in order |
+| `arrive` | Arrival time, KL time |
+| `hazards[]` | Weather this route exposes you to, most severe first, max 3 |
+| `weather_penalty` | Minutes the weather added to the ranking score |
+
+A hazard is `{kind, level, at, text}`. `kind` is `rain`, `downpour`, `storm`, `heat`, `uv`, `haze` or `wind`; `level` is `watch` or `warning`; `at` is a KL time; `text` is a ready-to-show sentence written by the server. See `docs/plans/2026-12-05-trip-weather.md` for the rules.
 
 ### Each leg
 
@@ -295,6 +303,7 @@ Chip (off, on), main button, small button (off, on), place field, search result 
 | `walk` | `km`, `min`, `covered_share` (0 to 1), `path`, `covered_paths`, `routed` |
 | `ehail` | `km`, `min`, `rm` `[low, high]`, `path`, `routed` |
 | `train` | `km`, `min`, `fare`, `segments[]` with `line`, `color`, `from`, `to`, `path` |
+| every leg | `start`, `end` (KL times, back to back from `depart`), `hazards[]` (train legs: always empty) |
 
 ### Example for mock-ups (KL Sentral to Bukit Bintang)
 

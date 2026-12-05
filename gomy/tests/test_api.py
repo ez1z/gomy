@@ -1,3 +1,5 @@
+import pytest
+
 import engine
 import services
 
@@ -25,6 +27,7 @@ def test_plan_passthrough_and_defaults(client, monkeypatch):
     assert prefs["keep_dry"] is True and prefs["mobility"] is False
     assert prefs["train"] is True and prefs["ehail"] is True
     assert prefs["simulate_rain"] is False
+    assert prefs["depart"] is None and prefs["now"].utcoffset().total_seconds() == 8 * 3600
 
 
 def test_plan_bool_params(client, monkeypatch):
@@ -47,6 +50,59 @@ def test_plan_same_place(client, monkeypatch):
     r = client.get("/api/plan", params={**OK, "dlat": 3.13001, "dlon": 101.69001})
     assert r.status_code == 422
     assert r.json()["detail"] == "Start and end are the same place."
+    assert not calls
+
+
+# ---- departure time ----
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+NOW = datetime(2026, 12, 5, 14, 0, tzinfo=engine.KL_TZ)
+
+
+def _pin_now(monkeypatch):
+    monkeypatch.setattr(engine, "_kl_now", lambda: NOW)
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("2026-12-05T17:30", datetime(2026, 12, 5, 17, 30)),             # naive = KL time
+    ("2026-12-05T17:30:00+08:00", datetime(2026, 12, 5, 17, 30)),
+    ("2026-12-05T09:30:00Z", datetime(2026, 12, 5, 17, 30)),          # UTC -> KL
+    ("2026-12-05T11:30:00+02:00", datetime(2026, 12, 5, 17, 30)),
+    ("2026-12-05T13:50", datetime(2026, 12, 5, 13, 50)),              # 10 min slack
+    ("2026-12-08T14:00", datetime(2026, 12, 8, 14, 0)),               # exactly 72 h
+])
+def test_plan_depart_parsed_as_kl(client, monkeypatch, value, expected):
+    _pin_now(monkeypatch)
+    calls = _stub(monkeypatch)
+    r = client.get("/api/plan", params={**OK, "depart": value})
+    assert r.status_code == 200, r.text
+    got = calls[0][4]["depart"]
+    assert got.utcoffset() == timedelta(hours=8)
+    assert got.replace(tzinfo=None) == expected
+    assert calls[0][4]["now"] == NOW
+
+
+@pytest.mark.parametrize("value, detail", [
+    ("2026-12-05T13:49", "That time has passed. Pick a later time."),
+    ("2026-12-05T05:49:00Z", "That time has passed. Pick a later time."),
+    ("2026-12-08T14:01", "Pick a time within the next 3 days."),
+    ("2026-12-08T06:01:00+00:00", "Pick a time within the next 3 days."),
+])
+def test_plan_depart_out_of_range(client, monkeypatch, value, detail):
+    _pin_now(monkeypatch)
+    calls = _stub(monkeypatch)
+    r = client.get("/api/plan", params={**OK, "depart": value})
+    assert r.status_code == 422
+    assert r.json() == {"detail": detail}
+    assert not calls
+
+
+def test_plan_depart_unparseable(client, monkeypatch):
+    _pin_now(monkeypatch)
+    calls = _stub(monkeypatch)
+    for bad in ("tomorrow", "2026-13-05T10:00", "5pm"):
+        assert client.get("/api/plan", params={**OK, "depart": bad}).status_code == 422
     assert not calls
 
 
@@ -135,3 +191,16 @@ def test_hidden_report_photo_is_404(client):
     assert client.get(rep["photo_url"]).status_code == 200
     store.hide(rep["id"])
     assert client.get(rep["photo_url"]).status_code == 404
+
+
+def test_real_engine_depart_fields(client, monkeypatch):
+    _pin_now(monkeypatch)
+    _real_engine_with_fake_services(monkeypatch)
+    body = client.get("/api/plan", params={**SHORT, "depart": "2026-12-05T17:30"}).json()
+    assert body["depart"] == "2026-12-05T17:30:00+08:00" and body["depart_is_now"] is False
+    leg = body["options"][0]["legs"][0]
+    assert leg["start"] == body["depart"] and body["options"][0]["arrive"] == leg["end"]
+    # _Svc has no forecast: weather is unknown, never an error
+    assert body["weather"]["known"] is False and body["weather"]["level"] == "ok"
+    body = client.get("/api/plan", params=SHORT).json()
+    assert body["depart"] == "2026-12-05T14:00:00+08:00" and body["depart_is_now"] is True

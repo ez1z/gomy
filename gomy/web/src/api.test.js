@@ -27,6 +27,15 @@ describe("planQuery", () => {
     expect(q.get("mobility")).toBe("true");
     expect(q.get("priority")).toBe("budget");
   });
+  it("adds depart only when given", () => {
+    expect(new URLSearchParams(planQuery(from, to, DEFAULT_PREFS, false)).has("depart")).toBe(false);
+    expect(new URLSearchParams(planQuery(from, to, DEFAULT_PREFS, false, null)).has("depart")).toBe(false);
+    expect(new URLSearchParams(planQuery(from, to, DEFAULT_PREFS, false, "")).has("depart")).toBe(false);
+    const q = new URLSearchParams(planQuery(from, to, DEFAULT_PREFS, true, "2026-12-05T17:30"));
+    expect(q.get("depart")).toBe("2026-12-05T17:30");
+    expect(q.get("simulate_rain")).toBe("true");
+    expect(planQuery(from, to, DEFAULT_PREFS, false, "2026-12-05T17:30")).toContain("depart=2026-12-05T17%3A30");
+  });
 });
 
 describe("errorMessage", () => {
@@ -56,6 +65,17 @@ describe("fetch wrappers", () => {
     await expect(planTrip(from, to, DEFAULT_PREFS)).rejects.toThrow(MSG_SERVER);
     vi.stubGlobal("fetch", reply(422, { detail: MSG_SAME }));
     await expect(planTrip(from, to, DEFAULT_PREFS)).rejects.toThrow(MSG_SAME);
+  });
+  it("sends depart and shows the server's 422 text for a bad time", async () => {
+    const past = "That time has passed. Pick a later time.";
+    const f = reply(422, { detail: past });
+    vi.stubGlobal("fetch", f);
+    await expect(planTrip(from, to, DEFAULT_PREFS, false, undefined, "2026-12-05T08:00")).rejects.toThrow(past);
+    expect(f.mock.calls[0][0]).toContain("depart=2026-12-05T08%3A00");
+    const ok = reply(200, { options: [] });
+    vi.stubGlobal("fetch", ok);
+    await planTrip(from, to, DEFAULT_PREFS, false);
+    expect(ok.mock.calls[0][0]).not.toContain("depart=");
   });
   it("returns json and encodes the search query", async () => {
     const f = reply(200, [{ name: "A" }]);

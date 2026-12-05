@@ -22,6 +22,10 @@ cd gomy
 cd web && npm test                      # frontend (vitest)
 ```
 
+## Plan API
+
+`GET /api/plan?olat=..&olon=..&dlat=..&dlon=..` plus the preferences (`priority`, `walk`, `keep_dry`, `mobility`, `train`, `ehail`, `simulate_rain`) and an optional `depart` (ISO date-time; no offset means Kuala Lumpur time; omitted means now; 10 minutes ago to 72 hours ahead, else 422). The reply has `options`, `notices`, `weather`, `walk_limit_km`, `depart` and `depart_is_now`. Each option has `arrive`, `hazards` and `weather_penalty`; each leg has `start`, `end` and `hazards`. Weather comes from the Open-Meteo hourly forecast and air-quality APIs (no key), cached for 15 minutes per 0.05 degree cell. Full contract: `docs/plans/2026-12-05-trip-weather.md`.
+
 ## Frontend dev server
 
 ```
@@ -114,7 +118,7 @@ curl -X POST -H "X-Admin-Token: $GOMY_ADMIN_TOKEN" https://YOUR-HOST/api/reports
 | No automated tests | Changes can break quietly | FIXED: pytest and vitest suites |
 | Stations chosen by straight line | A better station can be missed | Open: rank with routed distances |
 | Station points are not entrances | Some walks far too long | Open: add entrance points |
-| No departure time | Ignores timetable and frequency | Open: time-dependent search |
+| Departure time drives only the weather and the early-hours notice | Ignores timetable and frequency | Open: time-dependent search |
 | Free services are for light use | Not fit for real users. Open-Meteo is free for non-commercial use only | Open: self-host or pay |
 | Rate-limit windows reset on restart | Limits use a per-process IP-hash key, so a restart clears them | Open |
 | SQLite file and uploads are lost on Render free | Reports and shared trips vanish on restart or redeploy | Open: persistent disk or a managed database |

@@ -201,6 +201,11 @@ img, svg { display: block; }
   font-weight: 700;
   line-height: 1.2;
 }
+.badge-weather {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
 .badge-warn {
   background: var(--warn-bg);
   color: var(--warn-text);
@@ -766,6 +771,25 @@ img, svg { display: block; }
 .result-detail { font-size: 14px; color: var(--secondary); }
 .field-error { margin: 8px 0 0; padding: 12px; font-size: 13px; line-height: 1.65; color: var(--warn-text); background: var(--warn-bg); border: 1px solid #ECDCA8; border-radius: 10px; }
 
+/* Departure picker */
+.depart-picker { margin-bottom: 16px; }
+.depart-title,
+.depart-pick-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #647573;
+  margin-bottom: 10px;
+}
+.depart-chips { gap: 6px; }
+.depart-chips .chip { padding: 10px 12px; }
+.depart-pick { margin-top: 12px; }
+.depart-pick-label { margin-bottom: 8px; }
+.depart-input { display: block; }
+.depart-pick-hint { margin: 6px 2px 0; font-size: 13px; line-height: 1.5; color: #647573; }
+.depart-pick-hint:empty { display: none; }
+.depart-pick-hint.field-error { margin: 8px 0 0; color: var(--warn-text); }
+
 /* Demo trips */
 .demo-trips { margin-bottom: 16px; }
 .demo-trips-label {
@@ -1017,6 +1041,13 @@ img, svg { display: block; }
 .option-metric-cover { color: #2E7A6A; }
 .option-metric-cover svg { color: #3C9A86; }
 .option-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.option-times {
+  display: block;
+  margin: -4px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #526361;
+}
 .option-why { display: block; margin-top: 10px; font-size: 13px; color: var(--secondary); font-style: italic; }
 
 .journey-strip {
@@ -1134,6 +1165,7 @@ img, svg { display: block; }
   line-height: 1.35;
 }
 .step-meta { font-size: 13px; color: #647573; line-height: 1.6; }
+.step-hazard { margin-top: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.5; }
 .step-detail {
   margin-top: 6px;
   font-size: 12px;

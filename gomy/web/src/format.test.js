@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries } from "./format.js";
+import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries,
+  clockLabel, departLabel, hazardLabel, hazardBadges, hazardList, klLocalIso, departOptions, departBounds, resolveDepart, departKey, departError,
+  DEPART_CHOICES, MSG_DEPART_PAST, MSG_DEPART_FAR } from "./format.js";
 
 describe("stationName", () => {
   it("title-cases", () => {
@@ -108,6 +110,16 @@ describe("stationName hyphens", () => {
 });
 
 describe("rainText", () => {
+  it("shows the server's trip summary when there is one", () => {
+    expect(rainText({ known: true, raining: false, level: "watch", summary: "Rain likely from about 6pm" })).toBe("Rain likely from about 6pm");
+    expect(rainText({ known: true, level: "ok", summary: "Dry for your trip" })).toBe("Dry for your trip");
+    expect(rainText({ known: true, simulated: true, raining: true, level: "watch", summary: "Rain likely from about 5pm" })).toBe("Rain likely from about 5pm");
+  });
+  it("falls back when the summary is null or blank", () => {
+    expect(rainText({ known: false, level: "ok", summary: null })).toBe("Weather unavailable");
+    expect(rainText({ known: true, raining: true, summary: "  " })).toBe("Raining at your start now");
+    expect(rainText({ simulated: true, summary: null })).toBe("Simulated rain");
+  });
   it("never defaults to No rain when weather is missing or unknown", () => {
     expect(rainText(undefined)).toBe("Weather unavailable");
     expect(rainText(null)).toBe("Weather unavailable");
@@ -150,9 +162,12 @@ describe("isRainy", () => {
     expect(isRainy({ raining: true })).toBe(true);
     expect(isRainy({ simulated: true })).toBe(true);
     expect(isRainy({ known: true, raining: false, simulated: true })).toBe(true);
+    expect(isRainy({ known: true, raining: false, level: "watch" })).toBe(true);
+    expect(isRainy({ known: true, raining: false, level: "warning" })).toBe(true);
   });
   it("false when dry, unknown or missing", () => {
     expect(isRainy({ known: true, raining: false })).toBe(false);
+    expect(isRainy({ known: true, raining: false, level: "ok" })).toBe(false);
     expect(isRainy({ known: false })).toBe(false);
     expect(isRainy(null)).toBe(false);
     expect(isRainy(undefined)).toBe(false);
@@ -213,10 +228,10 @@ describe("stepRows", () => {
   ];
   it("walk-train(2 segments)-walk", () => {
     expect(stepRows({ legs })).toEqual([
-      { kind: "walk", action: "Walk to Pasar Seni", meta: "400 m · 5 min", cover: "25% covered", detail: null, line: null, color: null, min: 5.2, end: [101.001, 3.001] },
-      { kind: "train", action: "Take the Kelana Jaya Line to Masjid Jamek", meta: "10 min · about RM1.60 fare", cover: "", detail: { from: "Pasar Seni", to: "Masjid Jamek" }, line: "Kelana Jaya", color: "#D50032", min: 10, end: [0, 0.01] },
-      { kind: "train", action: "Take the Ampang Line to KLCC", meta: "", cover: "", detail: { from: "Masjid Jamek", to: "KLCC" }, line: "Ampang", color: "#E57200", min: 0, end: [0, 0.02] },
-      { kind: "walk", action: "Walk to your destination", meta: "100 m · 2 min", cover: "", detail: null, line: null, color: null, min: 2, end: [0, 0.005] },
+      { kind: "walk", action: "Walk to Pasar Seni", meta: "400 m · 5 min", cover: "25% covered", detail: null, line: null, color: null, min: 5.2, end: [101.001, 3.001], hazards: [] },
+      { kind: "train", action: "Take the Kelana Jaya Line to Masjid Jamek", meta: "10 min · about RM1.60 fare", cover: "", detail: { from: "Pasar Seni", to: "Masjid Jamek" }, line: "Kelana Jaya", color: "#D50032", min: 10, end: [0, 0.01], hazards: [] },
+      { kind: "train", action: "Take the Ampang Line to KLCC", meta: "", cover: "", detail: { from: "Masjid Jamek", to: "KLCC" }, line: "Ampang", color: "#E57200", min: 0, end: [0, 0.02], hazards: [] },
+      { kind: "walk", action: "Walk to your destination", meta: "100 m · 2 min", cover: "", detail: null, line: null, color: null, min: 2, end: [0, 0.005], hazards: [] },
     ]);
   });
   it("ehail option", () => {
@@ -225,8 +240,8 @@ describe("stepRows", () => {
       { mode: "ehail", km: 6, min: 12, rm: [12, 16], path: [[0, 0.003], [0, 0.06]] },
     ] });
     expect(rows).toEqual([
-      { kind: "walk", action: "Walk to the pickup point", meta: "300 m · 4 min", cover: "", detail: null, line: null, color: null, min: 4, end: [0, 0.003] },
-      { kind: "ehail", action: "Grab/Bolt to your destination", meta: "6.0 km · 12 min · about RM12–16", cover: "", detail: null, line: null, color: null, min: 12, end: [0, 0.06] },
+      { kind: "walk", action: "Walk to the pickup point", meta: "300 m · 4 min", cover: "", detail: null, line: null, color: null, min: 4, end: [0, 0.003], hazards: [] },
+      { kind: "ehail", action: "Grab/Bolt to your destination", meta: "6.0 km · 12 min · about RM12–16", cover: "", detail: null, line: null, color: null, min: 12, end: [0, 0.06], hazards: [] },
     ]);
   });
   it("train first-segment meta is only minutes when fare is not a number", () => {
@@ -237,6 +252,16 @@ describe("stepRows", () => {
     expect(stepRows({ legs: [{ mode: "walk", km: 0.1, min: 1 }] })[0].end).toBeNull();
   });
   it("empty for no legs", () => expect(stepRows({})).toEqual([]));
+  it("puts a leg's hazards on its last row", () => {
+    const rain = { kind: "rain", level: "watch", at: "2026-12-05T17:40:00+08:00", text: "Rain likely around 5:40pm on your 600 m walk to Pasar Seni." };
+    const flood = { kind: "downpour", level: "warning", at: "2026-12-05T18:00:00+08:00", text: "Heavy rain around 6pm. Roads may flood and rides may be slow." };
+    const rows = stepRows({ legs: [
+      { ...legs[0], hazards: [rain] },
+      { ...legs[1], hazards: [flood] },
+      { mode: "ehail", km: 6, min: 12, rm: [12, 16], hazards: [flood, null] },
+    ] });
+    expect(rows.map((r) => r.hazards)).toEqual([[rain], [], [flood], [flood]]);
+  });
 });
 
 describe("noticeKind", () => {
@@ -265,4 +290,128 @@ describe("legendEntries", () => {
     expect(legendEntries(parts).map(([label]) => label)).toEqual(["Walk", "Grab / Bolt"]);
   });
   it("empty for no parts", () => expect(legendEntries([])).toEqual([]));
+});
+
+describe("clockLabel", () => {
+  it("reads 12-hour times straight from the ISO string", () => {
+    expect(clockLabel("2026-12-05T17:40:00+08:00")).toBe("5:40pm");
+    expect(clockLabel("2026-12-05T18:00:00+08:00")).toBe("6pm");
+    expect(clockLabel("2026-12-05T12:00:00+08:00")).toBe("12pm");
+    expect(clockLabel("2026-12-05T00:05:00+08:00")).toBe("12:05am");
+    expect(clockLabel("2026-12-05T09:30")).toBe("9:30am");
+    expect(clockLabel("2026-12-05T11:59:00Z")).toBe("11:59am");
+  });
+  it("is empty for missing or odd input", () => {
+    expect(clockLabel(undefined)).toBe("");
+    expect(clockLabel(null)).toBe("");
+    expect(clockLabel("")).toBe("");
+    expect(clockLabel("soon")).toBe("");
+    expect(clockLabel("2026-12-05T25:00")).toBe("");
+  });
+});
+
+describe("departLabel", () => {
+  const d = "2026-12-05T17:30:00+08:00";
+  const a = "2026-12-05T18:05:00+08:00";
+  it("joins leave and arrive", () => {
+    expect(departLabel(d, a)).toBe("Leave 5:30pm \u00b7 Arrive 6:05pm");
+    expect(departLabel(d, a, "2026-12-05")).toBe("Leave 5:30pm \u00b7 Arrive 6:05pm");
+  });
+  it("drops a missing half, and is empty for old responses", () => {
+    expect(departLabel(d, undefined)).toBe("Leave 5:30pm");
+    expect(departLabel(undefined, a)).toBe("Arrive 6:05pm");
+    expect(departLabel(undefined, undefined)).toBe("");
+    expect(departLabel(null, "")).toBe("");
+  });
+  it("names the weekday for a time on another day", () => {
+    expect(departLabel("2026-12-06T09:00:00+08:00", "2026-12-06T09:45:00+08:00", "2026-12-05")).toBe("Leave Sun 9am \u00b7 Arrive Sun 9:45am");
+    expect(departLabel("2026-12-05T23:40:00+08:00", "2026-12-06T00:20:00+08:00", "2026-12-05")).toBe("Leave 11:40pm \u00b7 Arrive Sun 12:20am");
+  });
+});
+
+describe("hazardLabel", () => {
+  it("names each kind in words", () => {
+    expect(["rain", "downpour", "storm", "heat", "uv", "haze", "wind"].map(hazardLabel)).toEqual(
+      ["Rain", "Heavy rain", "Storm", "Hot", "High UV", "Haze", "Windy"],
+    );
+    expect(hazardLabel("fog")).toBe("Weather");
+    expect(hazardLabel(undefined)).toBe("Weather");
+  });
+});
+
+describe("hazardBadges", () => {
+  const h = (kind, level) => ({ kind, level, at: "2026-12-05T18:00:00+08:00", text: kind });
+  it("puts warnings first and keeps server order otherwise, up to max", () => {
+    const option = { hazards: [h("rain", "watch"), h("storm", "warning"), h("uv", "watch")] };
+    expect(hazardBadges(option)).toEqual([
+      { kind: "storm", label: "Storm", level: "warning" },
+      { kind: "rain", label: "Rain", level: "watch" },
+    ]);
+    expect(hazardBadges(option, 3).map((b) => b.label)).toEqual(["Storm", "Rain", "High UV"]);
+    expect(hazardBadges({ hazards: [h("haze", "watch"), h("wind", "watch")] }).map((b) => b.label)).toEqual(["Haze", "Windy"]);
+  });
+  it("shows one badge per label", () => {
+    expect(hazardBadges({ hazards: [h("heat", "warning"), h("heat", "watch"), h("rain", "watch")] }).map((b) => b.label)).toEqual(["Hot", "Rain"]);
+  });
+  it("tolerates old and odd responses", () => {
+    expect(hazardBadges({})).toEqual([]);
+    expect(hazardBadges(undefined)).toEqual([]);
+    expect(hazardBadges({ hazards: null })).toEqual([]);
+    expect(hazardBadges({ hazards: [null, {}, h("wind", "odd")] })).toEqual([{ kind: "wind", label: "Windy", level: "watch" }]);
+  });
+});
+
+describe("hazardList", () => {
+  it("keeps only hazards with a kind", () => {
+    expect(hazardList(undefined)).toEqual([]);
+    expect(hazardList("rain")).toEqual([]);
+    expect(hazardList([null, { kind: "rain" }])).toEqual([{ kind: "rain" }]);
+  });
+});
+
+describe("klLocalIso", () => {
+  it("formats in KL time whatever the device zone", () => {
+    expect(klLocalIso(new Date("2026-12-05T09:30:00Z"))).toBe("2026-12-05T17:30");
+    expect(klLocalIso(new Date("2026-12-05T16:05:59Z"))).toBe("2026-12-06T00:05");
+    expect(klLocalIso(new Date("2026-12-31T16:00:00Z"))).toBe("2027-01-01T00:00");
+    expect(klLocalIso(new Date("2026-12-05T04:00:00Z"))).toBe("2026-12-05T12:00");
+  });
+});
+
+describe("departure choices", () => {
+  const now = new Date("2026-12-05T09:30:20Z"); // 5:30pm in KL
+  it("lists the chips with what each sends", () => {
+    expect(departOptions(now)).toEqual([
+      { id: "now", label: "Now", depart: null },
+      { id: "in30", label: "In 30 min", minutes: 30, depart: "2026-12-05T18:00" },
+      { id: "in60", label: "In 1 hour", minutes: 60, depart: "2026-12-05T18:30" },
+      { id: "pick", label: "Pick a time", depart: null },
+    ]);
+    expect(DEPART_CHOICES.map((c) => c.label)).toEqual(["Now", "In 30 min", "In 1 hour", "Pick a time"]);
+  });
+  it("bounds the picker to now .. now + 72 h", () => {
+    expect(departBounds(now)).toEqual({ min: "2026-12-05T17:30", max: "2026-12-08T17:30" });
+  });
+  it("resolves a choice to a depart string or null", () => {
+    expect(resolveDepart("now", "", now)).toBeNull();
+    expect(resolveDepart("in30", "", now)).toBe("2026-12-05T18:00");
+    expect(resolveDepart("in60", "2026-12-06T08:00", now)).toBe("2026-12-05T18:30");
+    expect(resolveDepart("pick", "2026-12-06T08:00", now)).toBe("2026-12-06T08:00");
+    expect(resolveDepart("pick", "", now)).toBeNull();
+    expect(resolveDepart("bogus", "", now)).toBeNull();
+  });
+  it("keys only on what the user asked for", () => {
+    expect(departKey("now", "2026-12-06T08:00")).toBe("now");
+    expect(departKey("pick", "")).toBe("now");
+    expect(departKey("pick", "2026-12-06T08:00")).toBe("at:2026-12-06T08:00");
+    expect(departKey("in30", "")).toBe("in30");
+    expect(departKey("bogus", "")).toBe("now");
+  });
+  it("checks a picked time against the server's range", () => {
+    expect(departError("", now)).toBe("");
+    expect(departError("2026-12-05T17:25", now)).toBe("");
+    expect(departError("2026-12-05T17:10", now)).toBe(MSG_DEPART_PAST);
+    expect(departError("2026-12-08T17:30", now)).toBe("");
+    expect(departError("2026-12-08T17:31", now)).toBe(MSG_DEPART_FAR);
+  });
 });

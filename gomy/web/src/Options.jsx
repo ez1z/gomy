@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import { price, distance, stripParts, lineName, isPutrajaya, isRainy, rainText, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries } from "./format.js";
+import { price, distance, stripParts, lineName, isPutrajaya, isRainy, rainText, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries, departLabel, hazardBadges, klLocalIso } from "./format.js";
 import { problemCount } from "./reports.js";
 
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
@@ -100,6 +100,12 @@ function Steps({ option }) {
                   {` ${r.detail.from} → ${r.detail.to}`}
                 </p>
               )}
+              {r.hazards.map((h, j) => (
+                <p key={j} className={`notice step-hazard ${h.level === "warning" ? "notice-warning" : "notice-mobility"}`}>
+                  <span className="visually-hidden">{h.level === "warning" ? "Weather warning: " : "Weather: "}</span>
+                  {h.text}
+                </p>
+              ))}
             </div>
           </li>
         ))}
@@ -163,6 +169,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
   const options = result?.options ?? [];
   const chosen = options[selected] ?? options[0];
   const fallback = result ? noRouteFallback(result.notices) : "";
+  const today = klLocalIso(new Date()).slice(0, 10);
 
   function onKey(e, i) {
     let n = null;
@@ -219,6 +226,8 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
             <div role="radiogroup" aria-label="Route options" className="option-cards">
               {options.map((o, i) => {
                 const sel = i === selected;
+                const times = departLabel(result.depart, o.arrive, today);
+                const weatherBadges = hazardBadges(o);
                 return (
                   <div
                     key={i}
@@ -269,11 +278,15 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
                           </span>
                         )}
                       </span>
+                      {times && <span className="option-times">{times}</span>}
                       <Strip option={o} />
-                      {(o.badges?.length > 0 || o.over_limit || o.reports?.length > 0) && (
+                      {(o.badges?.length > 0 || weatherBadges.length > 0 || o.over_limit || o.reports?.length > 0) && (
                         <span className="option-badges">
                           {(o.badges ?? []).map((b) => (
                             <span key={b} className="badge">{b}</span>
+                          ))}
+                          {weatherBadges.map((b) => (
+                            <span key={`weather-${b.label}`} className={`badge ${b.level === "warning" ? "badge-warn" : "badge-weather"}`}>{b.label}</span>
                           ))}
                           {o.over_limit && <span className="badge badge-warn">More walking than you chose</span>}
                           {o.reports?.length > 0 && <span className="badge badge-warn">{problemCount(o)}</span>}

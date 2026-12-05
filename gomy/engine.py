@@ -7,8 +7,9 @@ import re
 import statistics
 import time
 import zipfile
-from datetime import datetime, timedelta, timezone
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # ---- Constants (prices, speeds, limits live here) ----
@@ -45,6 +46,37 @@ LINE_COLOR_FALLBACK = {
     "SHAH ALAM": "#FF00FF",
 }
 DEFAULT_LINE_COLOR = "#555555"
+
+# ---- Trip weather (Open-Meteo hourly forecast and air quality) ----
+# Penalties are minutes added to an option's score.
+DOWNPOUR_PENALTY_MIN_PER_KM = 25     # walk, open km, only with keep_dry
+STORM_PENALTY_MIN_PER_KM = 40        # walk, open km, always (safety)
+EHAIL_WEATHER_SLOWDOWN = 0.3         # x leg minutes for a downpour or storm on a Grab/Bolt leg
+HEAT_PENALTY_MIN_PER_KM = {"watch": 4, "warning": 10}   # x open km
+HAZE_PENALTY_MIN_PER_KM = {"watch": 5, "warning": 12}   # x walk km (cover does not help)
+# Thresholds per forecast hour.
+RAIN_PROB_PCT = 50
+RAIN_MM = 0.3
+DOWNPOUR_MM = 7.6
+RAIN_CODES = set(range(51, 68)) | {80, 81, 82} | set(range(95, 100))
+DOWNPOUR_CODES = {65, 67, 82}
+STORM_CODES = set(range(95, 100))
+HEAT_C = {"watch": 35, "warning": 40}      # apparent temperature, daytime only
+UV_INDEX = {"watch": 8, "warning": 11}
+AQI_US = {"watch": 101, "warning": 151}
+GUST_KMH = {"watch": 50, "warning": 70}
+SUN_MIN_OPEN_KM = 0.3          # no uv/heat hazard on walks with less open walking
+WEATHER_CELL_DEG = 0.05        # forecast grid
+MAX_WEATHER_CELLS = 6          # per plan; points past that use the nearest fetched cell
+WEATHER_WORKERS = 6
+MAX_OPTION_HAZARDS = 3
+MAX_AREA_HAZARDS = 4
+WHY_WEATHER_MIN = 5            # penalty gap (min) worth a mention in the "why" line
+NO_TRIP_WINDOW_MIN = 60        # area window when there is no option
+HAZARD_ORDER = ("storm", "downpour", "rain", "haze", "heat", "wind", "uv")  # most severe first
+EXPOSED = {"walk": set(HAZARD_ORDER), "ehail": {"downpour", "storm"}, "train": set()}
+SIM_RAIN_HOUR = {"precip": 2.0, "prob": 100, "code": 63, "feels": None, "uv": None,
+                 "gust": None, "is_day": None}
 
 
 # ---- Geometry helpers ----
@@ -393,11 +425,11 @@ def _measure(legs, covered=None):
             "open_km": max(0.0, round(walk - cov, 2))}
 
 
-def score(option, priority, wet):
-    """Lower is better. wet = raining (or simulated) AND the user wants to keep dry."""
+def score(option, priority):
+    """Lower is better. Weather adds option["weather_penalty"] minutes."""
     mean_cost = (option["cost"][0] + option["cost"][1]) / 2
-    penalty = RAIN_PENALTY_MIN_PER_KM * option["open_km"] if wet else 0
-    return option["minutes"] + RM_PER_MIN[priority] * mean_cost + penalty
+    return (option["minutes"] + RM_PER_MIN[priority] * mean_cost
+            + option.get("weather_penalty", 0))
 
 
 def _mean_cost(o):
@@ -415,17 +447,29 @@ def _option_name(legs):
     return " + ".join(names)
 
 
-def _local_now(now):
+def _kl_tz():
     try:
         from zoneinfo import ZoneInfo
-        tz = ZoneInfo("Asia/Kuala_Lumpur")
+        return ZoneInfo("Asia/Kuala_Lumpur")
     except Exception:
-        tz = timezone(timedelta(hours=8))
+        return timezone(timedelta(hours=8))
+
+
+KL_TZ = _kl_tz()
+
+
+def _kl_now():
+    """Current KL time. Tests replace this to pin "now"."""
+    return datetime.now(KL_TZ)
+
+
+def _local_now(now):
+    """`now` as an aware KL datetime: naive values are KL time, None means now."""
     if now is None:
-        return datetime.now(tz)
+        return _kl_now()
     if now.tzinfo is None:
-        return now.replace(tzinfo=tz)
-    return now.astimezone(tz)
+        return now.replace(tzinfo=KL_TZ)
+    return now.astimezone(KL_TZ)
 
 
 def _why(options):
@@ -448,6 +492,8 @@ def _why(options):
     dw = round(top["walk_km"] - target["walk_km"], 2)
     if abs(dw) >= 0.2:
         parts.append(f"{abs(dw):.1f} km less walking" if dw < 0 else f"{dw:.1f} km more walking")
+    if target.get("weather_penalty", 0) - top.get("weather_penalty", 0) >= WHY_WEATHER_MIN:
+        parts.append("less time out in the weather")
     if not parts:
         return None
     return f"{', '.join(parts)} than {target['name']}"
@@ -463,6 +509,357 @@ def _badges(options):
                 o["badges"].append(label)
 
 
+# ---- Trip weather ----
+NOTICE_EARLY_THEN = "Rapid KL trains run about 6am to midnight, so they may be closed then."
+_LEVEL_RANK = {"watch": 1, "warning": 2}
+KEEP_UPPER = {"KL", "KLCC", "LRT", "MRT", "BRT", "KTM", "UM", "TRX", "PPR", "IOI", "KPJ", "USJ",
+              "SS", "PJ", "PWTC", "UITM", "UPM", "UOB", "CBP", "SA"}
+
+
+def _half_up(x):
+    return int(math.floor(x + 0.5))
+
+
+def station_name(s):
+    """'PASAR SENI' -> 'Pasar Seni', same rules as the web app's stationName."""
+    def word(m):
+        t = m.group(0)
+        up = t.upper()
+        if up in KEEP_UPPER or re.search(r"\d", t):
+            return up
+        return t[:1].upper() + t[1:].lower()
+    return re.sub(r"[^\s-]+", word, " ".join(str(s or "").split()))
+
+
+def distance_text(km):
+    """'600 m' below 1 km (10 m steps), else '1.2 km'."""
+    m = _half_up(km * 1000 / 10) * 10
+    return f"{m} m" if m < 1000 else f"{_half_up(km * 10) / 10:.1f} km"
+
+
+def clock_label(ts):
+    """Unix time -> KL '5:40pm' / '6pm', rounded to 5 minutes."""
+    dt = datetime.fromtimestamp(_half_up(ts / 300) * 300, KL_TZ)
+    h12 = dt.hour % 12 or 12
+    suffix = "am" if dt.hour < 12 else "pm"
+    return f"{h12}{suffix}" if dt.minute == 0 else f"{h12}:{dt.minute:02d}{suffix}"
+
+
+def _iso(ts):
+    return datetime.fromtimestamp(ts, KL_TZ).isoformat(timespec="seconds")
+
+
+def _walk_target(legs, i):
+    nxt = legs[i + 1] if i + 1 < len(legs) else None
+    if nxt is None:
+        return "your destination"
+    if nxt["mode"] == "train":
+        st = nxt.get("from_station") or (nxt.get("segments") or [{}])[0].get("from")
+        return station_name(st) if st else "the station"
+    if nxt["mode"] == "ehail":
+        return "the pickup point"
+    return "your destination"
+
+
+def _weather_cell(p):
+    g = WEATHER_CELL_DEG
+    return (round(round(p[0] / g) * g, 4), round(round(p[1] / g) * g, 4))
+
+
+def _level(value, thresholds):
+    if value is None:
+        return None
+    if value >= thresholds["warning"]:
+        return "warning"
+    if value >= thresholds["watch"]:
+        return "watch"
+    return None
+
+
+def _hour_hazards(f, a):
+    """{kind: (level, value)} for one forecast row `f` and air row `a` (either may be None)."""
+    out = {}
+    if f:
+        code, mm, prob = f.get("code"), f.get("precip"), f.get("prob")
+        if code in STORM_CODES:
+            out["storm"] = ("warning", None)
+        if (mm is not None and mm >= DOWNPOUR_MM) or code in DOWNPOUR_CODES:
+            out["downpour"] = ("warning", mm)
+        if ((prob is not None and prob >= RAIN_PROB_PCT) or (mm is not None and mm >= RAIN_MM)
+                or code in RAIN_CODES):
+            out["rain"] = ("watch", mm)
+        for kind, key, th in (("heat", "feels", HEAT_C), ("uv", "uv", UV_INDEX),
+                              ("wind", "gust", GUST_KMH)):
+            if kind == "heat" and not f.get("is_day"):
+                continue
+            lv = _level(f.get(key), th)
+            if lv:
+                out[kind] = (lv, f[key])
+    if a:
+        lv = _level(a.get("aqi"), AQI_US)
+        if lv:
+            out["haze"] = (lv, a["aqi"])
+    return out
+
+
+def _merge_hour(parts):
+    """Combine one hour's hazards from several cells: worst level and value per kind, then a
+    storm hides downpour and rain, and a downpour hides rain."""
+    out = {}
+    for d in parts:
+        for kind, (lv, val) in d.items():
+            if kind in out:
+                lv0, val0 = out[kind]
+                lv = lv if _LEVEL_RANK[lv] >= _LEVEL_RANK[lv0] else lv0
+                val = val0 if val is None else (val if val0 is None else max(val, val0))
+            out[kind] = (lv, val)
+    if "storm" in out:
+        out.pop("downpour", None)
+        out.pop("rain", None)
+    if "downpour" in out:
+        out.pop("rain", None)
+    return out
+
+
+def _by_hour(rows):
+    out = {}
+    for r in rows or ():
+        t = r.get("t") if isinstance(r, dict) else None
+        if isinstance(t, (int, float)) and not isinstance(t, bool):
+            out[int(t) - int(t) % 3600] = r
+    return out
+
+
+def _safe_call(fn, cell):
+    try:
+        return fn(cell[0], cell[1])
+    except Exception:
+        return None
+
+
+class _TripWeather:
+    """Forecast and air-quality cells fetched for one plan (at most MAX_WEATHER_CELLS)."""
+
+    def __init__(self, services, simulated):
+        self.simulated = simulated
+        self._fc_fn = None if simulated else getattr(services, "forecast", None)
+        self._aq_fn = None if simulated else getattr(services, "air_quality", None)
+        self.fc, self.aq = {}, {}   # cell -> {hour_start_unix: row}; {} when unknown
+
+    def fetch(self, points):
+        cells = []
+        for p in points:
+            c = _weather_cell(p)
+            if c not in self.fc and c not in cells:
+                cells.append(c)
+        cells = cells[:max(0, MAX_WEATHER_CELLS - len(self.fc))]
+        for c in cells:
+            self.fc[c], self.aq[c] = {}, {}
+        jobs = [(store, fn, c) for c in cells
+                for store, fn in ((self.fc, self._fc_fn), (self.aq, self._aq_fn)) if fn]
+        if not jobs:
+            return
+        with ThreadPoolExecutor(max_workers=min(WEATHER_WORKERS, len(jobs))) as ex:
+            futures = [(store, c, ex.submit(_safe_call, fn, c)) for store, fn, c in jobs]
+        for store, c, fut in futures:
+            store[c] = _by_hour(fut.result())
+
+    @property
+    def known(self):
+        return self.simulated or any(self.fc.values())
+
+    @staticmethod
+    def _nearest(store, cell):
+        if store.get(cell):
+            return store[cell]
+        have = [c for c, rows in store.items() if rows]
+        if not have:
+            return {}
+        return store[min(have, key=lambda c: haversine_km(c, cell))]
+
+    def hours(self, points, start, end):
+        """[(hour_start, {kind: (level, value)})] for every hour overlapping [start, end)."""
+        out = []
+        h = start - start % 3600
+        while h < end:
+            parts = []
+            for p in points:
+                if self.simulated:
+                    f, a = SIM_RAIN_HOUR, None
+                else:
+                    c = _weather_cell(p)
+                    f, a = self._nearest(self.fc, c).get(h), self._nearest(self.aq, c).get(h)
+                parts.append(_hour_hazards(f, a))
+            out.append((h, _merge_hour(parts)))
+            h += 3600
+        return out
+
+
+def _first_worst(hours, start, allowed):
+    """{kind: (level, at, value)}: the most severe hour per kind, earliest on ties.
+    `at` is when the traveller meets it (the hour start, or `start` if later)."""
+    best = {}
+    for h, kinds in hours:
+        for kind, (lv, val) in kinds.items():
+            if kind in allowed and (kind not in best
+                                    or _LEVEL_RANK[lv] > _LEVEL_RANK[best[kind][0]]):
+                best[kind] = (lv, max(h, start), val)
+    return best
+
+
+def _aqi_word(aqi):
+    if aqi >= 301:
+        return "hazardous"
+    if aqi >= 201:
+        return "very unhealthy"
+    if aqi >= AQI_US["warning"]:
+        return "unhealthy"
+    return "unhealthy for sensitive groups"
+
+
+def _hazard_text(kind, level, at, value, ctx=None):
+    """Hazard sentence. ctx: None for the area, {"mode": "ehail"}, or a walk
+    {"mode": "walk", "km", "covered_km", "target"}."""
+    t = clock_label(at)
+    mode = (ctx or {}).get("mode")
+    walk = ctx if mode == "walk" else None
+    if mode == "ehail" or (kind == "downpour" and not walk):
+        lead = "Heavy rain around" if kind == "downpour" else "Thunderstorm likely around"
+        return f"{lead} {t}. Roads may flood and rides may be slow."
+    if kind == "storm":
+        return f"Thunderstorm likely around {t}. Avoid open walks and shelter indoors if you hear thunder."
+    if kind in ("rain", "downpour"):
+        lead = "Rain likely" if kind == "rain" else "Heavy rain"
+        if not walk:
+            return f"{lead} around {t}."
+        text = f"{lead} around {t} on your {distance_text(walk['km'])} walk to {walk['target']}."
+        if _half_up(walk["covered_km"] * 100) > 0:
+            text += f" {distance_text(walk['covered_km'])} of it is covered."
+        if kind == "downpour":
+            text += " Streets may flood."
+        return text
+    on_walk = f" on your {distance_text(walk['km'])} walk" if walk else ""
+    if kind == "heat":
+        advice = "Bring water." if level == "watch" else "Bring water and rest in the shade."
+        return f"Feels like {_half_up(value)}°C around {t}{on_walk}. {advice}"
+    if kind == "uv":
+        word = "very high" if level == "watch" else "extreme"
+        return f"UV is {word} ({_half_up(value)}) around {t}. Cover up " + (
+            "on the walk." if walk else "outdoors.")
+    if kind == "haze":
+        return (f"Air quality is {_aqi_word(value)} (AQI {_half_up(value)}) around {t}. "
+                "Consider a mask " + ("for the walk." if walk else "outdoors."))
+    lead = "Strong" if level == "watch" else "Very strong"
+    return f"{lead} gusts up to {_half_up(value)} km/h around {t}."
+
+
+def _summary(area):
+    """One line for the area: the most severe kind wins."""
+    kind = next((k for k in HAZARD_ORDER if k in area), None)
+    if kind is None:
+        return "Dry for your trip"
+    lv, at, val = area[kind]
+    t = clock_label(at)
+    if kind == "storm":
+        return f"Thunderstorm likely around {t}"
+    if kind == "downpour":
+        return f"Heavy rain likely around {t}"
+    if kind == "rain":
+        return f"Rain likely from about {t}"
+    if kind == "haze":
+        return f"Hazy: AQI {_half_up(val)}"
+    if kind == "heat":
+        return f"Hot: feels like {_half_up(val)}°C"
+    if kind == "wind":
+        return f"Windy: gusts up to {_half_up(val)} km/h"
+    return f"UV is {'very high' if lv == 'watch' else 'extreme'} ({_half_up(val)})"
+
+
+def _hazard_sort_key(h):
+    return (-_LEVEL_RANK[h["level"]], h["at"], HAZARD_ORDER.index(h["kind"]))
+
+
+def _leg_weather(leg, found, ctx, keep_dry):
+    """(hazards, penalty minutes) for one leg from _first_worst output."""
+    hazards, penalty = [], 0.0
+    walk = leg["mode"] == "walk"
+    open_km = max(0.0, leg["km"] - ctx.get("covered_km", 0.0)) if walk else 0.0
+    for kind, (lv, at, val) in found.items():
+        if walk and kind in ("uv", "heat") and open_km < SUN_MIN_OPEN_KM:
+            continue
+        hazards.append({"kind": kind, "level": lv, "at": _iso(at),
+                        "text": _hazard_text(kind, lv, at, val, ctx)})
+        if walk:
+            penalty += {
+                "rain": RAIN_PENALTY_MIN_PER_KM * open_km if keep_dry else 0,
+                "downpour": DOWNPOUR_PENALTY_MIN_PER_KM * open_km if keep_dry else 0,
+                "storm": STORM_PENALTY_MIN_PER_KM * open_km,
+                "heat": HEAT_PENALTY_MIN_PER_KM[lv] * open_km,
+                "haze": HAZE_PENALTY_MIN_PER_KM[lv] * leg["km"],
+            }.get(kind, 0)
+        elif kind in ("downpour", "storm"):
+            penalty += EHAIL_WEATHER_SLOWDOWN * leg["min"]
+    hazards.sort(key=_hazard_sort_key)
+    return hazards, penalty
+
+
+def _apply_weather(options, wx, depart_ts, leg_cover, keep_dry):
+    """Set leg start/end/hazards and option arrive/hazards/weather_penalty in place."""
+    spans = {}
+    for op in options:
+        t = depart_ts
+        for leg in op["legs"]:
+            spans[id(leg)] = (t, t + 60 * leg["min"])
+            leg["start"], leg["end"] = _iso(t), _iso(t + 60 * leg["min"])
+            leg["hazards"] = []
+            t += 60 * leg["min"]
+        op["arrive"] = _iso(t)
+        op["hazards"], op["weather_penalty"] = [], 0.0
+
+    def exposed(leg):
+        return EXPOSED[leg["mode"]] and not (leg["mode"] == "walk" and leg["km"] < TINY_WALK_KM)
+
+    wx.fetch([p for op in options for leg in op["legs"] if exposed(leg)
+              for p in (leg["from"], leg["to"])])
+    if not wx.known:
+        return
+    for op in options:
+        penalty, all_hz = 0.0, []
+        for i, leg in enumerate(op["legs"]):
+            if not exposed(leg):
+                continue
+            start, end = spans[id(leg)]
+            found = _first_worst(wx.hours([leg["from"], leg["to"]], start, end), start,
+                                 EXPOSED[leg["mode"]])
+            ctx = {"mode": leg["mode"]}
+            if leg["mode"] == "walk":
+                ctx.update(km=leg["km"], covered_km=leg_cover.get(id(leg), 0.0),
+                           target=_walk_target(op["legs"], i))
+            leg["hazards"], p = _leg_weather(leg, found, ctx, keep_dry)
+            penalty += p
+            all_hz += leg["hazards"]
+        seen = set()
+        for h in sorted(all_hz, key=_hazard_sort_key):
+            if h["kind"] not in seen and len(op["hazards"]) < MAX_OPTION_HAZARDS:
+                seen.add(h["kind"])
+                op["hazards"].append(h)
+        op["weather_penalty"] = round(penalty, 1)
+
+
+def _area_weather(wx, o, d, start, end):
+    """weather.level / summary / hazards for origin + destination over [start, end)."""
+    if not wx.known:
+        return {"level": "ok", "summary": None, "hazards": []}
+    area = _first_worst(wx.hours([o, d], start, end), start, set(HAZARD_ORDER))
+    kinds = [k for k in HAZARD_ORDER if k in area][:MAX_AREA_HAZARDS]
+    hazards = [{"kind": k, "level": area[k][0], "at": _iso(area[k][1]),
+                "text": _hazard_text(k, area[k][0], area[k][1], area[k][2])} for k in kinds]
+    level = "ok"
+    if hazards:
+        level = max((h["level"] for h in hazards), key=_LEVEL_RANK.get)
+    return {"level": level, "summary": _summary(area), "hazards": hazards}
+
+
 def plan(olat, olon, dlat, dlon, prefs, services=None):
     """Plan trips between two points. Returns the /api/plan JSON shape.
 
@@ -475,23 +872,32 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     mobility = prefs.get("mobility", False)
     use_train = prefs.get("train", True)
     use_ehail = prefs.get("ehail", True)
+    keep_dry = prefs.get("keep_dry", True)
+    simulated = bool(prefs.get("simulate_rain"))
     o, d = (olat, olon), (dlat, dlon)
     deadline = _clock() + PLAN_DEADLINE_S
 
-    # weather
-    if prefs.get("simulate_rain"):
-        weather = {"raining": True, "simulated": True, "known": True}
-    else:
-        r = services.rain_now(olat, olon)
-        weather = {"raining": bool(r), "simulated": False, "known": r is not None}
-    wet = bool(prefs.get("keep_dry", True) and weather["raining"])
+    # departure: prefs["depart"] (None = now); prefs["now"] pins "now" for tests
+    depart_is_now = prefs.get("depart") is None
+    depart = _local_now(prefs.get("now") if depart_is_now else prefs["depart"])
+    depart = depart.replace(second=0, microsecond=0)
+    depart_ts = int(depart.timestamp())
+
+    # weather at the start, at departure time (origin and destination cells)
+    wx = _TripWeather(services, simulated)
+    wx.fetch([o, d])
+    start_kinds = wx.hours([o], depart_ts, depart_ts + 1)[0][1]
+    raining = wx.known and bool({"rain", "downpour", "storm"} & set(start_kinds))
+    wet = bool(keep_dry and raining)
 
     # 1. candidates, ranked on straight-line estimates. A spec is (mode, a, b) for a street
     #    leg or ("train", rail_route_result, from_station, to_station).
     def est(specs):
         legs = [_train_leg(s[1], s[2], s[3]) if s[0] == "train" else _street_leg(*s)
                 for s in specs]
-        return _measure(legs)
+        m = _measure(legs)
+        m["weather_penalty"] = RAIN_PENALTY_MIN_PER_KM * m["open_km"] if wet else 0
+        return m
 
     candidates = [[("walk", o, d)]]
     if use_ehail:
@@ -522,7 +928,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                         continue
                     sp, dp = (os_["lat"], os_["lon"]), (ds["lat"], ds["lon"])
                     specs = [(pat[0], o, sp), ("train", rr, os_, ds), (pat[1], dp, d)]
-                    sc = score(est(specs), priority, wet)
+                    sc = score(est(specs), priority)
                     if pat not in best or sc < best[pat][0]:
                         best[pat] = (sc, specs)
         candidates += [best[p][1] for p in PATTERNS if p in best]
@@ -530,6 +936,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     # 2 + 3. refine street legs with the router (final candidates only; identical endpoints
     # are routed once), then measure cover on walk legs.
     route_cache = {}
+    leg_cover = {}  # id(walk leg) -> covered km
 
     def routed(mode, a, b):
         key = ("foot" if mode == "walk" else "car", tuple(a), tuple(b))
@@ -559,7 +966,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 leg["covered_share"] = (
                     round(min(1.0, cov_km / leg["km"]), 2) if leg["km"] > 0 else 0.0)
                 leg["covered_paths"] = cov_paths
-                covered[len(legs)] = min(cov_km, leg["km"])
+                covered[len(legs)] = leg_cover[id(leg)] = min(cov_km, leg["km"])
             legs.append(leg)
         options.append({"name": _option_name(legs), **_measure(legs, covered),
                         "over_limit": False, "badges": [], "why": None, "legs": legs})
@@ -583,17 +990,25 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         notices.append(NOTICE_NONE)
     if mobility:
         notices.append(NOTICE_MOBILITY)
-    if use_train and 0 <= _local_now(prefs.get("now")).hour < 6:
-        notices.append(NOTICE_EARLY)
+    if use_train and 0 <= depart.hour < 6:
+        notices.append(NOTICE_EARLY if depart_is_now else NOTICE_EARLY_THEN)
+
+    # weather along each trip: leg times, hazards and penalties
+    _apply_weather(options, wx, depart_ts, leg_cover, keep_dry)
 
     # 5-7. rank, badges, why
-    options.sort(key=lambda op: score(op, priority, wet))
+    options.sort(key=lambda op: score(op, priority))
     if options:
         _badges(options)
         options[0]["why"] = _why(options)
 
+    end_ts = (depart_ts + 60 * sum(l["min"] for l in options[0]["legs"]) if options
+              else depart_ts + 60 * NO_TRIP_WINDOW_MIN)
+    weather = {"raining": raining, "simulated": simulated, "known": wx.known,
+               **_area_weather(wx, o, d, depart_ts, end_ts)}
     return {"options": options, "notices": notices, "weather": weather,
-            "walk_limit_km": limit}
+            "walk_limit_km": limit, "depart": depart.isoformat(timespec="seconds"),
+            "depart_is_now": depart_is_now}
 
 
 # ---- Citizen reports on routes ----

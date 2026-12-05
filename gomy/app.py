@@ -5,6 +5,7 @@ from typing import Literal
 import os
 import secrets
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -30,6 +31,10 @@ def health():
     return {"status": "ok"}
 
 
+DEPART_PAST_SLACK = timedelta(minutes=10)
+DEPART_MAX_AHEAD = timedelta(hours=72)
+
+
 @app.get("/api/plan")
 def plan(
     olat: float = Query(..., ge=2.5, le=3.6),
@@ -43,12 +48,20 @@ def plan(
     train: bool = True,
     ehail: bool = True,
     simulate_rain: bool = False,
+    depart: datetime | None = None,
 ):
     if engine.haversine_km((olat, olon), (dlat, dlon)) < 0.05:
         raise HTTPException(422, "Start and end are the same place.")
+    now = engine._local_now(None)
+    if depart is not None:
+        depart = engine._local_now(depart)  # naive = KL time; offsets converted to KL
+        if depart < now - DEPART_PAST_SLACK:
+            raise HTTPException(422, "That time has passed. Pick a later time.")
+        if depart > now + DEPART_MAX_AHEAD:
+            raise HTTPException(422, "Pick a time within the next 3 days.")
     prefs = {"priority": priority, "walk": walk, "keep_dry": keep_dry,
              "mobility": mobility, "train": train, "ehail": ehail,
-             "simulate_rain": simulate_rain}
+             "simulate_rain": simulate_rain, "now": now, "depart": depart}
     result = engine.plan(olat, olon, dlat, dlon, prefs)
     paths = engine.walk_paths(result)
     if paths:
