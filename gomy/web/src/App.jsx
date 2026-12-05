@@ -5,6 +5,7 @@ import Options from "./Options.jsx";
 import PlaceField from "./PlaceField.jsx";
 import Report from "./Report.jsx";
 import ReportDetails from "./ReportDetails.jsx";
+import Journey from "./Journey.jsx";
 import { loadPrefs, savePrefs, priorityLabel, DEFAULT_PREFS } from "./prefs.js";
 import { planTrip, createTrip, getTrip } from "./api.js";
 import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.js";
@@ -27,10 +28,12 @@ export default function App() {
   const homePrefsBtn = useRef(null);
   const wasEditing = useRef(editing);
 
-  const [stage, setStage] = useState("home"); // home | results (journey comes in a later task)
+  const [stage, setStage] = useState("home"); // home | results | journey
   const scrollRef = useRef(null);
   const findBtn = useRef(null);
   const resultsHeading = useRef(null);
+  const startBtn = useRef(null);
+  const [userPos, setUserPos] = useState(null); // [lat, lon] during a journey, else null
   const pendingFocus = useRef(null);
   const titleId = useId();
 
@@ -209,6 +212,19 @@ export default function App() {
     }
   }
 
+  function startJourney() {
+    setPicking(null);
+    setUserPos(null);
+    setStage("journey");
+  }
+
+  // Ending a journey returns to the results with focus on Start journey.
+  function endJourney() {
+    pendingFocus.current = startBtn.current;
+    setUserPos(null);
+    setStage("results");
+  }
+
   function startReport() {
     reportOpener.current = currentFocus();
     setPicking(null);
@@ -241,21 +257,26 @@ export default function App() {
   return (
     <>
       <div className="app" inert={editing} aria-hidden={editing || undefined}>
-        <div className="map-area">
+        <div className={`map-area${stage === "journey" ? " map-area-journey" : ""}`}>
           <MapView
             from={from}
             to={to}
             picking={picking}
             onPick={onPick}
             option={plan.result?.options?.[selected] ?? null}
+            userPos={userPos}
             reportPin={view === "report" ? reportPin : null}
             onReportPin={setReportPin}
             onViewChange={(v) => (mapView.current = v)}
-            onSelectReport={openDetails}
+            onSelectReport={stage === "journey" ? undefined : openDetails}
             reportsVersion={reportsVersion}
           />
 
-          <div className="map-topbar">
+          {stage === "journey" && to && (
+            <Journey option={plan.result?.options?.[selected] ?? null} to={to} onEnd={endJourney} onPos={setUserPos} />
+          )}
+
+          <div className="map-topbar" hidden={stage === "journey"}>
             {stage === "results" && from && to ? (
               <>
                 <button
@@ -303,10 +324,10 @@ export default function App() {
             )}
           </div>
 
-          <p className="map-attribution">© OpenStreetMap contributors</p>
+          <p className={`map-attribution${stage === "journey" ? " map-attribution-live" : ""}`}>© OpenStreetMap contributors</p>
         </div>
 
-        <section className="panel" aria-label="Plan your trip">
+        <section className="panel" aria-label="Plan your trip" hidden={stage === "journey"}>
           <div className="panel-handle" aria-hidden="true" />
           <div className="panel-scroll" ref={scrollRef}>
             {view === "report" && (
@@ -454,7 +475,16 @@ export default function App() {
               <div className="results-head">
                 <h2 className="panel-title" tabIndex={-1} ref={resultsHeading}>Route options</h2>
               </div>
-              <Options plan={plan} selected={selected} onSelect={setSelected} priority={priority} share={share} onShare={onShare} />
+              <Options
+                plan={plan}
+                selected={selected}
+                onSelect={setSelected}
+                priority={priority}
+                share={share}
+                onShare={onShare}
+                onStartJourney={startJourney}
+                startRef={startBtn}
+              />
             </div>
           </div>
         </section>

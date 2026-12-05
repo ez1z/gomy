@@ -4,7 +4,7 @@ import { problemCount } from "./reports.js";
 
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
 
-const ICON = {
+export const ICON = {
   walk: (
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="5" r="2" /><path d="M9 20l2-5 1-3 2 2 1 4M10 12l-2 2M12 12l2-2" /></svg>
   ),
@@ -157,7 +157,7 @@ function Notice({ kind, children }) {
   );
 }
 
-export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney }) {
+export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef }) {
   const refs = useRef([]);
   const result = plan.result;
   const options = result?.options ?? [];
@@ -290,7 +290,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
 
           {chosen && (
             <div className="results-action">
-              <button type="button" className="btn-primary" hidden={!onStartJourney} onClick={onStartJourney}>
+              <button type="button" ref={startRef} className="btn-primary" hidden={!onStartJourney} onClick={onStartJourney}>
                 <span>Start journey</span>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
               </button>

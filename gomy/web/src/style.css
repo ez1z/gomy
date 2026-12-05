@@ -1210,3 +1210,240 @@ img, svg { display: block; }
 .rpt-pin { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; font-weight: 800; font-size: 16px; color: var(--warn-text); background: var(--warn-bg); border: 3px solid var(--warn-edge); border-radius: 50%; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
 .rpt-marker:focus-visible .rpt-pin, .rpt-marker:focus .rpt-pin { outline: 3px solid var(--blue); outline-offset: 2px; }
 .rpt-drop-dot { display: block; width: 28px; height: 28px; margin: 0 6px; background: var(--warn-edge); border: 4px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45); }
+
+/* Live journey (export L1739-1933, L2101-2108, L1935-1938). Overlays sit under the
+   safe-area inset; the instruction card starts one 44px row plus a gap below the top bar. */
+.map-area-journey { flex: 1 1 auto; }
+.live-topbar {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 20;
+}
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 9px 14px;
+  min-width: 0;
+  background: rgba(255,255,255,0.95);
+  border: 1px solid #D7E3DE;
+  border-radius: var(--radius-pill);
+  box-shadow: 0 4px 10px rgba(19,33,60,0.08);
+  font-size: 13px;
+  font-weight: 700;
+  color: #234055;
+  backdrop-filter: blur(6px);
+}
+.live-pill-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: #2F9BFF;
+  box-shadow: 0 0 0 4px rgba(47,155,255,0.14);
+  animation: livePulse 1.8s infinite ease-out;
+  flex-shrink: 0;
+}
+@keyframes livePulse {
+  0% { box-shadow: 0 0 0 4px rgba(47,155,255,0.14); }
+  70% { box-shadow: 0 0 0 9px rgba(47,155,255,0.0); }
+  100% { box-shadow: 0 0 0 4px rgba(47,155,255,0.0); }
+}
+.live-pill-action {
+  min-height: var(--tap);
+  margin-left: 4px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid #CFE0F5;
+  background: #F4F8FD;
+  color: #1D4ED8;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+.live-pill-action:active { transform: scale(0.98); }
+
+.live-instruction {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 56px);
+  left: 14px;
+  right: 14px;
+  background: rgba(255,255,255,0.96);
+  border: 1px solid #D7E3DE;
+  border-radius: 18px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  box-shadow: 0 10px 24px rgba(19,33,60,0.12);
+  z-index: 20;
+  backdrop-filter: blur(6px);
+}
+.live-instruction-icon {
+  width: 46px; height: 46px;
+  background: #EBF2FF;
+  border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+  color: #1D4ED8;
+}
+.live-instruction-icon svg { width: 24px; height: 24px; }
+.live-instruction-text { min-width: 0; }
+.live-instruction-distance {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #2F6FDB;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.live-instruction-action {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.22;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.01em;
+}
+.live-instruction-meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #647573;
+  font-weight: 600;
+}
+
+.live-sheet {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  background: rgba(255,255,255,0.96);
+  border: 1px solid #D7E3DE;
+  border-radius: 24px;
+  padding: 8px 16px 16px;
+  box-shadow: 0 10px 28px rgba(19,33,60,0.14);
+  z-index: 25;
+  backdrop-filter: blur(10px);
+}
+.live-sheet-handle {
+  width: 38px; height: 4px;
+  background: #D3DEDA;
+  border-radius: 999px;
+  margin: 4px auto 12px;
+}
+.live-sheet-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 12px;
+}
+.live-sheet-left { min-width: 0; flex: 1; }
+.live-eta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 5px;
+  min-width: 0;
+}
+.live-eta-value {
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 800;
+  color: #18263D;
+  letter-spacing: -0.02em;
+}
+.live-eta-unit {
+  font-size: 15px;
+  font-weight: 700;
+  color: #526260;
+}
+.live-eta-dot {
+  width: 4px; height: 4px;
+  background: #AABAB6;
+  border-radius: 50%;
+  margin: 0 2px;
+  align-self: center;
+  flex-shrink: 0;
+}
+.live-eta-dest {
+  font-size: 14px;
+  font-weight: 700;
+  color: #3F555F;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.live-next {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #6A7A77;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-end-btn {
+  min-height: var(--tap);
+  padding: 9px 16px;
+  background: #FFF8F8;
+  border: 1px solid #EBCFCF;
+  border-radius: 12px;
+  color: #B85656;
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+  flex-shrink: 0;
+}
+.live-end-btn:hover { background: #FFF2F2; }
+
+.live-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: #E7ECEA;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.live-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #5AA0F2, #2F74D8);
+  border-radius: 999px;
+  transition: width 0.8s linear;
+}
+.live-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: #718180;
+  font-weight: 600;
+}
+
+/* Attribution in the journey stage sits above the bottom sheet. */
+.map-attribution-live {
+  bottom: 152px;
+  z-index: 15;
+}
+
+/* The user's position dot on the live map */
+.user-dot {
+  display: block;
+  width: 16px; height: 16px;
+  background: #1D4ED8;
+  border: 3px solid #FFFFFF;
+  border-radius: 50%;
+  box-shadow: 0 0 0 6px rgba(29,78,216,0.14), 0 4px 8px rgba(19,33,60,0.2);
+}
+.user-dot-wrap { background: transparent; border: none; }

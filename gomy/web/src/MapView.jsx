@@ -19,11 +19,12 @@ function labelNode(text) {
 // One map. Layers kept in refs: route (selected option), pins (start/end), reports
 // (active problem markers, fetched for the visible bounds) and the draggable report pin.
 export default function MapView({
-  from, to, picking, onPick, option,
+  from, to, picking, onPick, option, userPos,
   reportPin, onReportPin, onViewChange, onSelectReport, reportsVersion,
 }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
+  const userRef = useRef(null);
   const pinLayer = useRef(null);
   const routeLayer = useRef(null);
   const reportLayer = useRef(null);
@@ -102,6 +103,7 @@ export default function MapView({
       ro.disconnect();
       map.remove();
       dropRef.current = null;
+      userRef.current = null;
       mapRef.current = null;
       pinLayer.current = routeLayer.current = reportLayer.current = null;
     };
@@ -143,6 +145,27 @@ export default function MapView({
     m.addTo(map);
     dropRef.current = m;
   }, [reportPin]);
+
+  // The user's live position during a journey: one dot, moved with each fix, panned to but not re-zoomed.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!userPos) {
+      userRef.current?.remove();
+      userRef.current = null;
+      return;
+    }
+    if (userRef.current) {
+      userRef.current.setLatLng(userPos);
+    } else {
+      userRef.current = L.marker(userPos, {
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({ className: "user-dot-wrap", html: '<span class="user-dot"></span>', iconSize: [22, 22] }),
+      }).addTo(map);
+    }
+    map.panTo(userPos);
+  }, [userPos]);
 
   useEffect(() => {
     const map = mapRef.current;
