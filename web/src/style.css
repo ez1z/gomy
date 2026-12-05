@@ -1091,7 +1091,7 @@ img, svg { display: block; }
   padding: 1px 3px;
   border-radius: 3px;
 }
-.js-train { background: var(--line, #047940); }
+.js-train, .js-bus { background: var(--line, #047940); }
 .js-ehail { background: #2C3E52; }
 .js-ehail .js-label { color: #F3F6F8; }
 .js-light { box-shadow: inset 0 0 0 2px var(--ink); }
@@ -1121,7 +1121,7 @@ img, svg { display: block; }
   background-position: center;
   background-repeat: repeat-x;
 }
-.swatch-train { background: var(--line, #047940); }
+.swatch-train, .swatch-bus { background: var(--line, #047940); }
 .swatch-ehail { background: #2C3E52; }
 
 .option-steps {
@@ -1154,7 +1154,7 @@ img, svg { display: block; }
   flex-shrink: 0;
 }
 .step-icon-walk { background: #EAF2FB; color: #3E73B8; }
-.step-icon-train { background: color-mix(in srgb, var(--line) 12%, white); color: var(--line, #047940); }
+.step-icon-train, .step-icon-bus { background: color-mix(in srgb, var(--line) 12%, white); color: var(--line, #047940); }
 .step-icon-ehail { background: #EEF1F4; color: #3A4D60; }
 .step-body { flex: 1; min-width: 0; padding-top: 1px; }
 .step-action {

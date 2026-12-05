@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+import bus
 import engine
 import services
 import store
@@ -20,6 +21,8 @@ import store
 @asynccontextmanager
 async def lifespan(app):
     store.init()
+    if os.environ.get("GOMY_GTFS", "on") != "off":
+        bus.start_background_load()  # bus timetables load in the background
     yield
 
 
@@ -28,7 +31,7 @@ app = FastAPI(title="Gomy", lifespan=lifespan)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "weather": dict(services.WEATHER_SOURCE)}
+    return {"status": "ok", "weather": dict(services.WEATHER_SOURCE), "bus_feeds": bus.status()}
 
 
 DEPART_PAST_SLACK = timedelta(minutes=10)
@@ -47,6 +50,7 @@ def plan(
     mobility: bool = False,
     train: bool = True,
     ehail: bool = True,
+    bus: bool = True,
     simulate_rain: bool = False,
     depart: datetime | None = None,
 ):
@@ -60,7 +64,7 @@ def plan(
         if depart > now + DEPART_MAX_AHEAD:
             raise HTTPException(422, "Pick a time within the next 3 days.")
     prefs = {"priority": priority, "walk": walk, "keep_dry": keep_dry,
-             "mobility": mobility, "train": train, "ehail": ehail,
+             "mobility": mobility, "train": train, "ehail": ehail, "bus": bus,
              "simulate_rain": simulate_rain, "now": now, "depart": depart}
     result = engine.plan(olat, olon, dlat, dlon, prefs)
     paths = engine.walk_paths(result)
@@ -210,6 +214,7 @@ class TripPrefs(BaseModel):
     mobility: bool = False
     train: bool = True
     ehail: bool = True
+    bus: bool = True
 
 
 class TripBody(BaseModel):

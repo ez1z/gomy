@@ -208,9 +208,16 @@ export function distance(km) {
 }
 
 // Rail lines are usually named without "Line"; add it for speech like "Take the Kelana Jaya Line".
+// "Bus T789" for a bus route number.
+export function busLine(route) {
+  const r = String(route ?? "").trim();
+  return r ? `Bus ${r}` : "Bus";
+}
+
 export function lineName(line) {
   const l = String(line ?? "").trim();
   if (!l) return "train";
+  if (/^bus\b/i.test(l)) return l;
   if (/\b(line|monorail|brt)$/i.test(l)) return l;
   return `${l} Line`;
 }
@@ -233,7 +240,10 @@ export function stripParts(option) {
   const parts = [];
   for (const leg of legs) {
     const sh = share(leg.min);
-    if (leg.mode === "train") {
+    if (leg.mode === "bus") {
+      const s = leg.segments?.[0] ?? {};
+      parts.push({ mode: "bus", share: sh, color: hexColor(s.color), line: busLine(s.line ?? leg.route), min: leg.min || 0 });
+    } else if (leg.mode === "train") {
       const segs = leg.segments?.length ? leg.segments : [{ line: "Train", color: STRIP_INK, path: [] }];
       const lens = segs.map((s) => pathLength(s.path));
       const sum = lens.reduce((a, b) => a + b, 0);
@@ -273,9 +283,9 @@ export function noRouteFallback(notices) {
 export function walkTarget(legs, i) {
   const next = legs?.[i + 1];
   if (!next) return "your destination";
-  if (next.mode === "train") {
+  if (next.mode === "train" || next.mode === "bus") {
     const st = next.from_station ?? next.segments?.[0]?.from;
-    return st ? stationName(st) : "the station";
+    return st ? stationName(st) : next.mode === "bus" ? "the bus stop" : "the station";
   }
   if (next.mode === "ehail") return "the pickup point";
   return "your destination";
@@ -291,7 +301,9 @@ export function walkStepText(legs, i) {
 export function modeSummary(option) {
   const items = [];
   for (const leg of option?.legs ?? []) {
-    if (leg.mode === "train") {
+    if (leg.mode === "bus") {
+      items.push({ kind: "bus", label: busLine(leg.segments?.[0]?.line ?? leg.route), color: hexColor(leg.segments?.[0]?.color) });
+    } else if (leg.mode === "train") {
       if (!leg.segments?.length) items.push({ kind: "train", label: "Train", color: STRIP_INK });
       for (const s of leg.segments ?? []) items.push({ kind: "train", label: lineName(s.line), color: hexColor(s.color) });
     } else if (leg.mode === "ehail") {
@@ -325,7 +337,25 @@ export function stepRows(option) {
   const rows = [];
   legs.forEach((leg, i) => {
     const min = leg.min || 0;
-    if (leg.mode === "train") {
+    if (leg.mode === "bus") {
+      const s = leg.segments?.[0] ?? {};
+      const line = busLine(s.line ?? leg.route);
+      const fare = leg.rm ? `${price(leg.rm)} fare${leg.fare_estimated ? " (estimate)" : ""}` : "";
+      const board = clockLabel(leg.board_at);
+      rows.push({
+        kind: "bus",
+        action: `Take ${line} to ${stationName(s.to ?? leg.to_station)}`,
+        meta: joinMeta(board && `Next bus ${board}`, `${Math.round(leg.ride_min ?? min)} min ride`,
+          leg.n_stops ? `${leg.n_stops} stops` : "", fare),
+        cover: "",
+        detail: { from: stationName(s.from ?? leg.from_station), to: stationName(s.to ?? leg.to_station) },
+        line,
+        color: hexColor(s.color),
+        min,
+        end: lastPoint(s.path),
+        hazards: hazardList(leg.hazards),
+      });
+    } else if (leg.mode === "train") {
       (leg.segments ?? []).forEach((s, j) => {
         const first = j === 0;
         const fareText = Number.isFinite(leg.fare) ? `${price([leg.fare, leg.fare])} fare` : "";

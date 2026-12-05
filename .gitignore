@@ -7,3 +7,4 @@ uploads/
 data-staging/
 .pytest_cache/
 .superpowers/
+gtfs_cache/
