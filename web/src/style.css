@@ -1992,3 +1992,7 @@ img, svg { display: block; }
   .planner-intro-sub { margin-top: 6px; font-size: 13px; line-height: 1.6; opacity: 0.85; }
 }
 .save-home { margin-top: 4px; align-self: flex-start; }
+.js-walk.js-covered { background: #D6ECE7; background-image: repeating-linear-gradient(90deg, #0B6E61 0px, #0B6E61 4px, transparent 4px, transparent 8px); background-size: 100% 3px; background-position: center; background-repeat: repeat-x; }
+.js-walk.js-covered .js-label { color: #0B6E61; background: rgba(214,236,231,0.9); }
+.swatch-walk.swatch-covered { background: #D6ECE7; border-color: #9CCFC3; background-image: repeating-linear-gradient(90deg, #0B6E61 0 3px, transparent 3px 6px); background-size: 100% 2px; background-position: center; background-repeat: repeat-x; }
+.option-cover-split { display: flex; margin-top: 4px; }
