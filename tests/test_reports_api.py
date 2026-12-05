@@ -209,3 +209,19 @@ def test_photo_over_25mp_vs_non_image(client):
     assert r.status_code == 422 and r.json()["detail"] == "That photo is too large. Try a smaller one."
     r = _post(client, files={"photo": ("a.txt", b"hello", "text/plain")})
     assert r.status_code == 422 and r.json()["detail"] == "Photo must be an image."
+
+
+def test_flooded_report_listed_then_ages_out(client, monkeypatch):
+    from datetime import timedelta
+
+    import store
+
+    r = _post(client, {"type": "flooded"})
+    assert r.status_code == 201 and r.json()["type"] == "flooded"
+    _post(client, {"type": "blocked"})
+    types = {x["type"] for x in client.get("/api/reports", params={"bbox": BBOX}).json()}
+    assert types == {"flooded", "blocked"}
+    later = store._now() + timedelta(hours=store.FLOOD_HOURS + 1)
+    monkeypatch.setattr(store, "_now", lambda: later)
+    types = {x["type"] for x in client.get("/api/reports", params={"bbox": BBOX}).json()}
+    assert types == {"blocked"}
