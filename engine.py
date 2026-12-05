@@ -413,13 +413,16 @@ def _train_leg(rr, st_from, st_to):
             "from_station": st_from["name"], "to_station": st_to["name"]}
 
 
-def _bus_leg(ride):
+def _bus_leg(ride, wait_min=None):
+    """A bus leg; `wait_min` (minutes at the stop) replaces the feed-time estimate once the
+    walk to the stop is known."""
+    wait = ride["wait_min"] if wait_min is None else wait_min
     fare = ride.get("fare")
     est = fare is None
     rm = list(BUS_FARE_ESTIMATE) if est else [fare, fare]
     path = ride["path"]
-    return {"mode": "bus", "min": int(round(ride["wait_min"] + ride["ride_min"])),
-            "wait_min": int(round(ride["wait_min"])), "ride_min": int(round(ride["ride_min"])),
+    return {"mode": "bus", "min": int(round(wait + ride["ride_min"])),
+            "wait_min": int(round(wait)), "ride_min": int(round(ride["ride_min"])),
             "km": round(path_length_km(path), 2), "rm": rm, "fare_estimated": est,
             "board_ts": ride["board_ts"], "board_at": _iso(ride["board_ts"]),
             "operator": ride["operator"],
@@ -1024,7 +1027,12 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 legs.append(_train_leg(s[1], s[2], s[3]))
                 continue
             if s[0] == "bus":
-                legs.append(_bus_leg(s[1]))
+                # wait from when the routed walk reaches the stop to the timetabled bus
+                at_stop = depart_ts + 60 * sum(l["min"] for l in legs)
+                wait = (s[1]["board_ts"] - at_stop) / 60
+                if wait < 0:
+                    return None  # the walk is longer than estimated: this bus is missed
+                legs.append(_bus_leg(s[1], wait))
                 continue
             mode, a, b = s
             tiny = mode == "walk" and haversine_km(a, b) < TINY_WALK_KM
@@ -1041,6 +1049,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 "_specs": specs, "_skipped": skip}
 
     options = [build(specs, skip_walk_only and specs is candidates[0]) for specs in candidates]
+    options = [op for op in options if op is not None]
 
     notices = []
 

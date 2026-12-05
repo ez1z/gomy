@@ -156,7 +156,7 @@ def fake_ride(o_stop, d_stop, wait=4, ride=10, fare=None, route="T789"):
             "route_long": "KL Sentral - Pavilion", "color": "#E11D48",
             "from_stop": "Stop A", "to_stop": "Stop B", "from": list(o_stop), "to": list(d_stop),
             "path": [list(o_stop), [o_stop[0], d_stop[1]], list(d_stop)], "n_stops": 6,
-            "board_ts": 0, "wait_min": wait, "ride_min": ride, "fare": fare,
+            "board_ts": 0, "board_after_min": 20, "wait_min": wait, "ride_min": ride, "fare": fare,
             "fare_estimated": fare is None, "total": 0}
 
 
@@ -168,7 +168,8 @@ class BusServices:
 
         def bus_rides(o, d, depart_ts, access, limit):
             svc.bus_calls.append((o, d, depart_ts, access, limit))
-            return rides
+            # timetabled departures are given as minutes after the trip starts
+            return [{**r, "board_ts": depart_ts + 60 * r["board_after_min"]} for r in rides]
         svc.bus_rides = bus_rides
         return svc
 
@@ -191,7 +192,10 @@ def test_bus_option_in_plan():
     op = next(op for op in res["options"] if op["name"] == "Bus T789 + Walk")
     walk1, b, walk2 = op["legs"]
     assert (walk1["mode"], b["mode"], walk2["mode"]) == ("walk", "bus", "walk")
-    assert b["min"] == 15 and b["wait_min"] == 3 and b["ride_min"] == 12
+    # the wait runs from when the routed walk reaches the stop to the timetabled bus
+    assert b["wait_min"] == 20 - walk1["min"] and b["ride_min"] == 12
+    assert b["min"] == b["wait_min"] + 12
+    assert b["board_at"].endswith("+08:00")
     assert b["rm"] == [1.0, 3.0] and b["fare_estimated"] is True
     assert op["cost"] == [1.0, 3.0]
     assert b["segments"][0]["line"] == "T789"
@@ -226,3 +230,19 @@ def test_bus_seam_failure_is_ignored():
     res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(),
                       services=svc)
     assert res["options"]
+
+
+def test_missed_bus_is_dropped():
+    import test_engine
+    o, d = test_engine.KL_SENTRAL, test_engine.PAVILION
+    far = (o[0] + 0.008, o[1])   # about 1 km away: the walk takes longer than 2 minutes
+    ride = {**fake_ride(far, (d[0] - 0.001, d[1])), "board_after_min": 2}
+    res, _ = bus_plan([ride], train=False, ehail=False, walk="lots")
+    assert not any(op["name"].startswith("Bus") for op in res["options"])
+
+
+def test_stop_codes_are_dropped():
+    assert bus.stop_display_name("KL1082 SK METHODIST") == "SK METHODIST"
+    assert bus.stop_display_name("PJ475 Masjid Jamek") == "Masjid Jamek"
+    assert bus.stop_display_name("KL Sentral") == "KL Sentral"
+    assert bus.stop_display_name("MRT Cochrane") == "MRT Cochrane"
