@@ -706,7 +706,7 @@ img, svg { display: block; }
   color: #18263D;
   transition: border-color var(--transition), box-shadow var(--transition);
 }
-.place-input::placeholder { color: #8A9A96; font-weight: 400; }
+.place-input::placeholder { color: #5E706D; font-weight: 400; }
 .place-input:focus {
   border-color: #8ABEB1;
   box-shadow: 0 0 0 3px rgba(11, 110, 97, 0.08);
@@ -1137,7 +1137,7 @@ img, svg { display: block; }
 .step-detail {
   margin-top: 6px;
   font-size: 12px;
-  color: #6A7A77;
+  color: #5E706D;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1216,6 +1216,8 @@ img, svg { display: block; }
 /* Live journey (export L1739-1933, L2101-2108, L1935-1938). Overlays sit under the
    safe-area inset; the instruction card starts one 44px row plus a gap below the top bar. */
 .map-area-journey { flex: 1 1 auto; }
+/* Zoom buttons sit under the instruction card: hide them so Tab cannot reach hidden controls (WCAG 2.4.11). */
+.map-area-journey .leaflet-control-zoom { display: none; }
 .live-topbar {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));

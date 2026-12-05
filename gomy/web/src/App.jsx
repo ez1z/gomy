@@ -11,6 +11,7 @@ import { planTrip, createTrip, getTrip } from "./api.js";
 import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.js";
 import { DEMO_TRIPS, activeDemo, inKlangValley, MSG_OUTSIDE } from "./geo.js";
 import { isRainy, rainText } from "./format.js";
+import { firstFocusable } from "./focus.js";
 
 // The element that had focus before a dialog or report opened, or null.
 function currentFocus() {
@@ -33,6 +34,8 @@ export default function App() {
   const findBtn = useRef(null);
   const resultsHeading = useRef(null);
   const startBtn = useRef(null);
+  const reportBtnHome = useRef(null);
+  const reportBtnResults = useRef(null);
   const [userPos, setUserPos] = useState(null); // [lat, lon] during a journey, else null
   const pendingFocus = useRef(null);
   const titleId = useId();
@@ -86,13 +89,19 @@ export default function App() {
     return () => ctrl.abort();
   }, [tripId]);
 
-  // Going back to the planner: return focus to whatever opened the report, else to the stage's entry point.
+  // Going back to the planner: return focus to whatever opened the report. If that element is gone
+  // (a vote redraws the map markers), fall back to the stage's entry point, then to a Report button.
   useEffect(() => {
     if (prevView.current !== "plan" && view === "plan") {
       const el = reportOpener.current;
       reportOpener.current = null;
       if (el?.isConnected) el.focus();
-      else (stage === "results" ? resultsHeading : findBtn).current?.focus();
+      else
+        firstFocusable(
+          stage === "results"
+            ? [resultsHeading.current, reportBtnResults.current]
+            : [findBtn.current, reportBtnHome.current],
+        )?.focus();
     }
     prevView.current = view;
   }, [view]);
@@ -465,7 +474,7 @@ export default function App() {
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
               </button>
 
-              <button type="button" className="btn-ghost btn-report" onClick={startReport}>
+              <button type="button" ref={reportBtnHome} className="btn-ghost btn-report" onClick={startReport}>
                 Report a problem
               </button>
               <p className="estimate-footnote">Prices and times are estimates, not live.</p>
@@ -485,6 +494,9 @@ export default function App() {
                 onStartJourney={startJourney}
                 startRef={startBtn}
               />
+              <button type="button" ref={reportBtnResults} className="btn-ghost btn-report" onClick={startReport}>
+                Report a problem
+              </button>
             </div>
           </div>
         </section>
