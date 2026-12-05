@@ -489,3 +489,27 @@ def test_stop_next_door_beats_a_walk_to_save_a_minute():
     feed = bus.load_feed(buf.getvalue(), "x", "X")
     [ride] = bus.rides(stops["A"], stops["C"], ts(7, 7, 0), feeds=[feed])
     assert ride["from_stop"] == "Stop A" and "_weighted" not in ride
+
+
+def test_far_end_bus_is_looked_up_for_when_you_reach_the_station():
+    # A slow bus from UM to the station: the bus at the APU end is looked up for when that
+    # bus and the train really get there, not for when a car would have, so its wait holds.
+    import test_engine
+    svc = test_engine.FakeServices()
+    calls = []
+
+    def bus_rides(a, b, depart_ts, access, limit):
+        calls.append((a, b, depart_ts))
+        if engine.haversine_km(a, b) > 5:
+            return []
+        ride = fake_ride((a[0] + 0.002, a[1]), (b[0] + 0.001, b[1]), wait=3, ride=60, fare=1.0)
+        return [{**ride, "board_ts": depart_ts + 60 * 3}]
+    svc.bus_rides = bus_rides
+    res = engine.plan(*UM_CENTRAL, *APU, test_engine.prefs(walk="lots", ehail=False), services=svc)
+    start = min(t for _, _, t in calls)
+    far = {tuple(a): [] for a, b, t in calls if tuple(b) == APU and engine.haversine_km(a, UM_CENTRAL) > 5}
+    for a, b, t in calls:
+        if tuple(a) in far:
+            far[tuple(a)].append((t - start) // 60)
+    # starting with the hour-long bus reaches each station well over 90 minutes in
+    assert far and all(max(ts) >= 90 for ts in far.values()), far

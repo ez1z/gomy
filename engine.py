@@ -1170,16 +1170,18 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                     if rr is None:
                         continue
                     sp, dp = (os_["lat"], os_["lon"]), (ds["lat"], ds["lon"])
-                    at_dest_station = depart_ts + 60 * int(
-                        os_["est_km"] / CAR_KMH * 60 + EHAIL_WAIT_MIN + rr["min"])
                     for wa in access(os_, "o", depart_ts):
+                        if isinstance(wa, tuple):
+                            ra = wa[1]
+                            head = [("walk", o, tuple(ra["from"])), ("bus", ra),
+                                    ("walk", tuple(ra["to"]), sp)]
+                        else:
+                            head = [(wa, o, sp)]
+                        # a bus at the far end is looked up for when this way of
+                        # starting really reaches that station, so its wait holds
+                        at_dest_station = depart_ts + 60 * int(
+                            est(head)["minutes"] + rr["min"])
                         for wb in access(ds, "d", at_dest_station):
-                            if isinstance(wa, tuple):
-                                ra = wa[1]
-                                head = [("walk", o, tuple(ra["from"])), ("bus", ra),
-                                        ("walk", tuple(ra["to"]), sp)]
-                            else:
-                                head = [(wa, o, sp)]
                             if isinstance(wb, tuple):
                                 rb = wb[1]
                                 tail = [("walk", dp, tuple(rb["from"])), ("bus", rb),
