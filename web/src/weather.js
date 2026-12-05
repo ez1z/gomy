@@ -139,7 +139,7 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
   if (!isWet(trip.level)) {
     const later = windowRain(rows, arrive, arrive + 2 * 3600);
     if (trip.level === "light") {
-      return { level: "light", title: "A few drops possible", tip: `Small chance of showers (${trip.prob}%). Keep an umbrella handy.`, betterDepart: null };
+      return { level: "light", title: `Showers possible (${trip.prob}%)`, tip: "Take an umbrella. Routes with covered walkways keep you drier.", betterDepart: null };
     }
     if (isWet(later.level) && later.peak) {
       return { level: "dry", title: "Dry for your trip", tip: `Rain likely from ${hourLabel(later.peak.t)}. You'll arrive before it starts.`, betterDepart: null };
@@ -181,5 +181,6 @@ export function chipRain(rows, ts) {
   const level = rainLevel(r);
   if (level === "dry") return { level, text: "Dry" };
   if (level === "storm") return { level, text: `Storm ${r.prob ?? ""}%`.trim() };
+  if (level === "light") return { level, text: `Showers ${r.prob ?? 0}%` };
   return { level, text: `Rain ${r.prob ?? 0}%` };
 }

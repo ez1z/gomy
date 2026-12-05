@@ -300,14 +300,18 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
           )}
 
           {chosen && (
-            <div className="results-action">
-              <button type="button" ref={startRef} className="btn-primary" hidden={!onStartJourney} onClick={onStartJourney}>
-                <span>Start journey</span>
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-              </button>
-              <p className="results-action-note">{`${chosen.name} · ${Math.round(chosen.minutes)} min · ${price(chosen.cost)}`}</p>
+            <>
+              <div className="results-action">
+                <button type="button" ref={startRef} className="btn-primary btn-start" hidden={!onStartJourney} onClick={onStartJourney}>
+                  <span className="btn-start-text">
+                    <span>Start journey</span>
+                    <span className="btn-start-sub">{`${chosen.name} · ${Math.round(chosen.minutes)} min · ${price(chosen.cost)}`}</span>
+                  </span>
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                </button>
+              </div>
               <ShareBox share={share} onShare={onShare} />
-            </div>
+            </>
           )}
           {options.length > 0 && (
             <p className="results-footnote">

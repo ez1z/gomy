@@ -1498,7 +1498,7 @@ img, svg { display: block; }
 }
 .panel-scroll { padding: 12px 18px calc(20px + env(safe-area-inset-bottom)); }
 /* Results need more room than the three short questions. */
-.app.is-results .panel { max-height: 72dvh; flex-basis: 72dvh; }
+.app.is-results .panel { max-height: 68dvh; flex-basis: 68dvh; }
 @media (max-height: 640px) {
   .panel { max-height: 72dvh; }
 }
@@ -1788,13 +1788,13 @@ img, svg { display: block; }
 .rc-text .rain-status-badge { display: inline-block; margin-top: 6px; }
 .rc-ribbon {
   margin-top: 12px;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  position: relative;
 }
 .rc-hour {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1819,8 +1819,7 @@ img, svg { display: block; }
 .rc-l-storm .rc-bar { background: #6D28D9; }
 .rc-label { font-size: 10px; font-weight: 700; white-space: nowrap; }
 .rc-legend {
-  grid-column: 1 / -1;
-  grid-row: 2;
+  flex-basis: 100%;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1863,12 +1862,17 @@ img, svg { display: block; }
   bottom: 0;
   margin-left: -18px;
   margin-right: -18px;
-  padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(255,255,255,0.88), #fff 30%);
+  padding: 12px 18px;
+  background: linear-gradient(180deg, rgba(255,255,255,0), #fff 28%);
   z-index: 5;
+  border-top: 0;
 }
+.btn-start { justify-content: space-between; text-align: left; padding: 10px 20px; }
+.btn-start-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.btn-start-sub { font-size: 12px; font-weight: 600; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-box { margin-top: 4px; }
 @media (min-width: 800px) {
-  .results-action { margin-left: -28px; margin-right: -28px; padding: 16px 28px 20px; }
+  .results-action { margin-left: -28px; margin-right: -28px; padding: 14px 28px; }
 }
 
 /* ---- Preferences wizard ---- */
