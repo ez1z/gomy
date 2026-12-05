@@ -142,3 +142,11 @@ def test_assist_endpoint(client):
     assert r.status_code == 413
     r = client.post("/api/assist", json={"question": "x"})
     assert r.status_code == 422
+
+
+def test_rule_answers_for_the_suggested_questions():
+    ask = lambda o, q: assistant.advise(body(o, question=q))["answer"]
+    assert "Touch 'n Go" in ask(BUS_TRAIN, "What should I bring?")
+    assert "15 to 30 minutes" in ask(BUS_TRAIN, "What if I miss it?")
+    assert "plate" in ask(GRAB, "Is it safe at night?")
+    assert ask(GRAB, "Tell me a joke").startswith("Here is the route: Grab or Bolt ride")

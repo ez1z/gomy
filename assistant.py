@@ -109,6 +109,7 @@ def context(body):
         "has_bus": "bus" in modes,
         "has_ehail": "ehail" in modes,
         "only_walk": bool(legs) and not vehicles,
+        "only_ehail": bool(vehicles) and all(m == "ehail" for m in vehicles),
         "raining": bool(weather.get("raining")) or weather.get("level") in ("rain", "storm"),
         "weather": str(weather.get("summary") or "")[:120],
         "fare_estimated": any(l.get("fare_estimated") for l in legs),
@@ -149,6 +150,9 @@ def rule_tips(ctx):
         dos.append(f"Allow a few spare minutes: this route has {ctx['changes']} changes.")
     if ctx["has_ehail"]:
         dos.append("Check the car's plate number matches the app before you get in.")
+        dos.append("Compare the price in the Grab or Bolt app before you book; ours is an estimate.")
+        if ctx["only_ehail"]:
+            dos.append("Share your trip from the app with a friend if you ride alone.")
     if _peak(start) and (ctx["has_train"] or ctx["has_bus"]):
         donts.append("Don't stand by the doors at rush hour; let people off first and move inside.")
     if start and 11 <= start.hour < 16 and ctx["open_km"] >= 0.5 and not ctx["raining"]:
@@ -185,8 +189,33 @@ def rule_answer(ctx, question):
         return f"It takes about {ctx['minutes']} min" + (f", arriving around {_clock(ctx['arrive'])}." if ctx["arrive"] else ".")
     if any(w in q for w in ("walk", "far")):
         return f"You walk about {round(ctx['walk_km'], 1)} km on this route."
+    if any(w in q for w in ("miss", "next one", "next bus", "next train")):
+        if ctx["has_bus"]:
+            return "Rapid KL buses on this line come about every 15 to 30 minutes, so wait for the next one or plan again for a new route."
+        if ctx["has_train"]:
+            return "Trains come every few minutes, so just take the next one."
+        if ctx["has_ehail"]:
+            return "If the driver cancels, book again in the app; there are usually other cars nearby."
+        return "Plan again from where you are and Gomy will find the next best way."
+    if any(w in q for w in ("bring", "pack", "need", "carry")):
+        items = []
+        if ctx["has_bus"] or ctx["has_train"]:
+            items.append("a topped-up Touch 'n Go card")
+        if ctx["raining"] or ctx["open_km"] >= 0.3:
+            items.append("an umbrella")
+        if ctx["walk_km"] >= 0.5:
+            items.append("water and comfy shoes")
+        items.append("a charged phone")
+        return "Bring " + ", ".join(items[:-1]) + (" and " if len(items) > 1 else "") + items[-1] + "."
+    if any(w in q for w in ("safe", "night", "dark", "alone")):
+        tips = ["Stick to lit main roads"]
+        if ctx["has_ehail"]:
+            tips.append("check the plate before you get in and share your ride")
+        if ctx["has_train"]:
+            tips.append("use the women's coach where there is one if you prefer")
+        return "Gomy's routes use public roads and stations, which are busy most hours. " + ", ".join(tips).capitalize() + "."
     steps = "; ".join(ctx["steps"])
-    return f"Here is the route: {steps}. For other questions, the AI helper needs to be switched on."
+    return f"Here is the route: {steps}."
 
 
 # ---------- Gemini ----------
