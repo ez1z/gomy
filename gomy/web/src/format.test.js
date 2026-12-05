@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, STRIP_INK, STRIP_BLUE } from "./format.js";
+import { stationName, price, distance, stripParts, lineName, rainText, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE } from "./format.js";
 
 describe("stationName", () => {
   it("title-cases", () => {
@@ -10,7 +10,9 @@ describe("stationName", () => {
     expect(stationName("KL SENTRAL")).toBe("KL Sentral");
     expect(stationName("KLCC")).toBe("KLCC");
     expect(stationName("SS 15")).toBe("SS 15");
-    expect(stationName("PWTC LRT")).toBe("Pwtc LRT");
+    expect(stationName("PWTC LRT")).toBe("PWTC LRT");
+    expect(stationName("SA SENTRAL")).toBe("SA Sentral");
+    expect(stationName("UITM")).toBe("UITM");
     expect(stationName("TAMAN MELATI PPR")).toBe("Taman Melati PPR");
     expect(stationName("SRI PETALING B2")).toBe("Sri Petaling B2");
     expect(stationName("USJ 7 IOI KPJ UM TRX BRT KTM MRT PJ")).toBe("USJ 7 IOI KPJ UM TRX BRT KTM MRT PJ");
@@ -115,5 +117,30 @@ describe("rainText", () => {
     expect(rainText({ known: true, raining: false })).toBe("No rain at your start now");
     expect(rainText({ known: true, raining: true })).toBe("Raining at your start now");
     expect(rainText({ known: true, simulated: true, raining: true })).toBe("Simulated rain");
+  });
+});
+
+describe("walkStepText", () => {
+  const train = { mode: "train", from_station: "PASAR SENI", segments: [{ from: "X", to: "Y" }] };
+  it("names the next station, the destination or the pickup point", () => {
+    const w = { mode: "walk", km: 0.4, min: 5.2 };
+    expect(walkStepText([w, train], 0)).toBe("Walk 400 m to Pasar Seni (5 min)");
+    expect(walkStepText([train, w], 1)).toBe("Walk 400 m to your destination (5 min)");
+    expect(walkStepText([w], 0)).toBe("Walk 400 m to your destination (5 min)");
+    expect(walkStepText([w, { mode: "ehail" }], 0)).toBe("Walk 400 m to the pickup point (5 min)");
+  });
+  it("falls back to the first segment's station", () => {
+    const w = { mode: "walk", km: 1.26, min: 15 };
+    expect(walkStepText([w, { mode: "train", segments: [{ from: "KL SENTRAL" }] }], 0)).toBe(
+      "Walk 1.3 km to KL Sentral (15 min)",
+    );
+  });
+});
+
+describe("noRouteFallback", () => {
+  it("is empty when the server already said it", () => {
+    expect(noRouteFallback([MSG_NO_ROUTE])).toBe("");
+    expect(noRouteFallback([])).toBe(MSG_NO_ROUTE);
+    expect(noRouteFallback(undefined)).toBe(MSG_NO_ROUTE);
   });
 });

@@ -93,6 +93,7 @@ export default function PlaceField({ label, value, onChange, picking, onTogglePi
           type="text"
           value={text}
           autoComplete="off"
+          maxLength={80}
           enterKeyHint="search"
           placeholder="Search for a place, then press Enter"
           onChange={(e) => setText(e.target.value)}
@@ -122,7 +123,7 @@ export default function PlaceField({ label, value, onChange, picking, onTogglePi
         {state === "none" && <p className="hint">{MSG_NONE}</p>}
       </div>
       {state === "results" && (
-        <ul className="results">
+        <ul className="place-results">
           {results.map((r, i) => (
             <li key={`${r.lat},${r.lon},${i}`}>
               <button type="button" className="result" onClick={() => choose(r)}>

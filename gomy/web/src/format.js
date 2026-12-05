@@ -3,7 +3,7 @@
 export const STRIP_BLUE = "#1D4ED8";
 export const STRIP_INK = "#13213C";
 
-const KEEP_UPPER = new Set(["KL", "KLCC", "LRT", "MRT", "BRT", "KTM", "UM", "TRX", "PPR", "IOI", "KPJ", "USJ", "SS", "PJ"]);
+const KEEP_UPPER = new Set(["KL", "KLCC", "LRT", "MRT", "BRT", "KTM", "UM", "TRX", "PPR", "IOI", "KPJ", "USJ", "SS", "PJ", "PWTC", "UITM", "UPM", "UOB", "CBP", "SA"]);
 
 // "PASAR SENI" -> "Pasar Seni", "KUALA-LUMPUR" -> "Kuala-Lumpur". Known acronyms and any token with a digit stay uppercase.
 export function stationName(s) {
@@ -103,4 +103,30 @@ export function hexColor(c) {
 export const PUTRAJAYA_YELLOW = "#FFCD00";
 export function isPutrajaya(color, line) {
   return hexColor(color).toUpperCase() === PUTRAJAYA_YELLOW || /putrajaya/i.test(line ?? "");
+}
+
+export const MSG_NO_ROUTE = "No route found with these choices. Allow Grab/Bolt or more walking.";
+
+// The frontend's own "no route" text, or "" when the server notices already say it.
+export function noRouteFallback(notices) {
+  return (notices ?? []).includes(MSG_NO_ROUTE) ? "" : MSG_NO_ROUTE;
+}
+
+// Where a walk leg goes: the next train's first station, "your destination" for the
+// last leg, otherwise the pickup point before a Grab/Bolt leg.
+export function walkTarget(legs, i) {
+  const next = legs?.[i + 1];
+  if (!next) return "your destination";
+  if (next.mode === "train") {
+    const st = next.from_station ?? next.segments?.[0]?.from;
+    return st ? stationName(st) : "the station";
+  }
+  if (next.mode === "ehail") return "the pickup point";
+  return "your destination";
+}
+
+// "Walk 400 m to Pasar Seni (5 min)"
+export function walkStepText(legs, i) {
+  const l = legs[i];
+  return `Walk ${distance(l.km)} to ${walkTarget(legs, i)} (${Math.round(l.min)} min)`;
 }

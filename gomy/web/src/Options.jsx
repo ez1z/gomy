@@ -1,8 +1,7 @@
 import { useEffect, useRef } from "react";
-import { stationName, price, distance, stripParts, lineName, isPutrajaya, rainText } from "./format.js";
+import { stationName, price, distance, stripParts, lineName, isPutrajaya, rainText, walkStepText, noRouteFallback } from "./format.js";
 import { problemCount } from "./reports.js";
 
-const MSG_NONE = "No route found with these choices. Allow Grab/Bolt or more walking.";
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
 
 function stripText(option) {
@@ -43,7 +42,7 @@ function Steps({ option }) {
       const pct = Math.round((l.covered_share || 0) * 100);
       steps.push(
         <li key={`w${i}`}>
-          Walk {distance(l.km)} ({Math.round(l.min)} min)
+          {walkStepText(option.legs, i)}
           {pct > 0 && <span className="step-note"> {pct}% covered</span>}
         </li>,
       );
@@ -106,8 +105,17 @@ function Skeletons() {
 
 export default function Options({ plan, selected, onSelect, share, onShare }) {
   const refs = useRef([]);
+  const box = useRef(null);
   const result = plan.result;
   const options = result?.options ?? [];
+
+  // On a phone the controls fill the screen, so bring the results into view once per new plan.
+  useEffect(() => {
+    if (plan.status !== "loading") return;
+    if (typeof window.matchMedia !== "function" || !window.matchMedia("(max-width: 799px)").matches) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.current?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  }, [plan]);
 
   function onKey(e, i) {
     let n = null;
@@ -128,7 +136,7 @@ export default function Options({ plan, selected, onSelect, share, onShare }) {
   }
 
   return (
-    <div className="results">
+    <div className="plan-results" ref={box}>
       <div role="status" className="plan-status">
         {plan.status === "loading" && <p className="hint">{MSG_LOADING}</p>}
       </div>
@@ -140,7 +148,9 @@ export default function Options({ plan, selected, onSelect, share, onShare }) {
           {(result.notices ?? []).map((n, i) => (
             <p key={i} className="warn-box">{n}</p>
           ))}
-          {options.length === 0 && <p className="warn-box">{MSG_NONE}</p>}
+          {options.length === 0 && noRouteFallback(result.notices) && (
+            <p className="warn-box">{noRouteFallback(result.notices)}</p>
+          )}
           {options.length > 0 && (
             <div role="radiogroup" aria-label="Route options" className="cards">
               {options.map((o, i) => {

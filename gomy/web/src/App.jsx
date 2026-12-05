@@ -285,7 +285,10 @@ export default function App() {
               onPin={setReportPin}
               onUseCenter={useCentre}
               onClose={backToPlan}
-              onSent={bump}
+              onSent={() => {
+                bump();
+                setReportPin(null);
+              }}
             />
           )}
           {view === "details" && detail && <ReportDetails report={detail} onClose={backToPlan} onChanged={bump} />}

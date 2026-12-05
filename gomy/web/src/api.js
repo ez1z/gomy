@@ -40,18 +40,55 @@ export function errorMessage(kind, status, detail) {
 }
 
 function networkMessage(kind) {
+  if (kind === "search") return MSG_SEARCH;
   if (kind === "report") return MSG_REPORT_NETWORK;
   if (kind === "vote") return MSG_VOTE_NETWORK;
   return MSG_NETWORK;
 }
 
-async function request(kind, url, init = {}) {
+export const PLAN_TIMEOUT_MS = 45000;
+
+// An abort signal that fires on the caller's signal or after `ms`. timedOut() tells which.
+function withTimeout(signal, ms) {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, ms);
+  let combined = ctrl.signal;
+  let off = () => {};
+  if (signal) {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function") {
+      combined = AbortSignal.any([signal, ctrl.signal]);
+    } else {
+      const fwd = () => ctrl.abort();
+      if (signal.aborted) ctrl.abort();
+      else signal.addEventListener("abort", fwd, { once: true });
+      off = () => signal.removeEventListener("abort", fwd);
+    }
+  }
+  return {
+    signal: combined,
+    timedOut: () => timedOut,
+    done: () => {
+      clearTimeout(timer);
+      off();
+    },
+  };
+}
+
+async function request(kind, url, init = {}, timeoutMs = 0) {
   let res;
+  const guard = timeoutMs > 0 ? withTimeout(init.signal, timeoutMs) : null;
   try {
-    res = await fetch(url, init);
+    res = await fetch(url, guard ? { ...init, signal: guard.signal } : init);
   } catch (e) {
+    if (guard?.timedOut()) throw new Error(MSG_SERVER);
     if (e?.name === "AbortError") throw e;
     throw new Error(networkMessage(kind));
+  } finally {
+    guard?.done();
   }
   if (!res.ok) {
     let detail;
@@ -69,7 +106,7 @@ async function request(kind, url, init = {}) {
   }
 }
 
-const getJson = (kind, url, signal) => request(kind, url, { signal });
+const getJson = (kind, url, signal, timeoutMs = 0) => request(kind, url, { signal }, timeoutMs);
 const postJson = (kind, url, body) =>
   request(kind, url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -78,7 +115,7 @@ export function searchPlaces(q, signal) {
 }
 
 export function planTrip(from, to, prefs, simulateRain = false, signal) {
-  return getJson("plan", `/api/plan?${planQuery(from, to, prefs, simulateRain)}`, signal);
+  return getJson("plan", `/api/plan?${planQuery(from, to, prefs, simulateRain)}`, signal, PLAN_TIMEOUT_MS);
 }
 
 // Reports. The photo is optional; FormData sets its own multipart Content-Type.

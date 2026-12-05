@@ -47,7 +47,7 @@ describe("fetch wrappers", () => {
   it("maps a network failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("failed")));
     await expect(planTrip(from, to, DEFAULT_PREFS)).rejects.toThrow(MSG_NETWORK);
-    await expect(searchPlaces("apu")).rejects.toThrow(MSG_NETWORK);
+    await expect(searchPlaces("apu")).rejects.toThrow(MSG_SEARCH);
   });
   it("maps search 502 and plan 500/422", async () => {
     vi.stubGlobal("fetch", reply(502, {}));
@@ -62,6 +62,54 @@ describe("fetch wrappers", () => {
     vi.stubGlobal("fetch", f);
     expect(await searchPlaces("kl sentral")).toEqual([{ name: "A" }]);
     expect(f.mock.calls[0][0]).toBe("/api/search?q=kl%20sentral");
+  });
+});
+
+describe("plan timeout", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  const hang = () =>
+    vi.fn((url, init) => new Promise((_, rej) => {
+      init.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")));
+    }));
+
+  it("shows the server message after 45 s", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hang());
+    const p = planTrip(from, to, DEFAULT_PREFS, false, new AbortController().signal);
+    const check = expect(p).rejects.toThrow(MSG_SERVER);
+    await vi.advanceTimersByTimeAsync(45000);
+    await check;
+  });
+  it("still swallows a user abort as AbortError", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hang());
+    const ctrl = new AbortController();
+    const p = planTrip(from, to, DEFAULT_PREFS, false, ctrl.signal);
+    const check = expect(p).rejects.toMatchObject({ name: "AbortError" });
+    ctrl.abort();
+    await check;
+  });
+  it("works without AbortSignal.any", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", hang());
+    const orig = AbortSignal.any;
+    AbortSignal.any = undefined;
+    try {
+      const ctrl = new AbortController();
+      const p = planTrip(from, to, DEFAULT_PREFS, false, ctrl.signal);
+      const check = expect(p).rejects.toMatchObject({ name: "AbortError" });
+      ctrl.abort();
+      await check;
+      const p2 = planTrip(from, to, DEFAULT_PREFS, false, new AbortController().signal);
+      const check2 = expect(p2).rejects.toThrow(MSG_SERVER);
+      await vi.advanceTimersByTimeAsync(45000);
+      await check2;
+    } finally {
+      AbortSignal.any = orig;
+    }
   });
 });
 
