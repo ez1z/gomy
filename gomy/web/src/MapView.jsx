@@ -9,6 +9,13 @@ const KL_CENTRE = [3.139, 101.6869];
 
 const FETCH_DELAY_MS = 400;
 
+// Place names come from search and shared links: set them as text, never as HTML.
+function labelNode(text) {
+  const el = document.createElement("span");
+  el.textContent = text;
+  return el;
+}
+
 // One map. Layers kept in refs: route (selected option), pins (start/end), reports
 // (active problem markers, fetched for the visible bounds) and the draggable report pin.
 export default function MapView({
@@ -147,7 +154,7 @@ export default function MapView({
       L.circleMarker([from.lat, from.lon], {
         radius: 9, weight: 4, color: "#13213c", fillColor: "#ffffff", fillOpacity: 1, interactive: false,
       })
-        .bindTooltip(`From: ${from.name}`, { permanent: true, direction: "top", offset: [0, -8], className: "map-label-you" })
+        .bindTooltip(labelNode(`From: ${from.name}`), { permanent: true, direction: "top", offset: [0, -8], className: "map-label-you" })
         .addTo(layer);
       pts.push([from.lat, from.lon]);
     }
@@ -155,7 +162,7 @@ export default function MapView({
       L.circleMarker([to.lat, to.lon], {
         radius: 9, weight: 3, color: "#ffffff", fillColor: "#13213c", fillOpacity: 1, interactive: false,
       })
-        .bindTooltip(`To: ${to.name}`, { permanent: true, direction: "top", offset: [0, -8], className: "map-label-dest" })
+        .bindTooltip(labelNode(`To: ${to.name}`), { permanent: true, direction: "top", offset: [0, -8], className: "map-label-dest" })
         .addTo(layer);
       pts.push([to.lat, to.lon]);
     }

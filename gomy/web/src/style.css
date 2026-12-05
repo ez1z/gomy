@@ -647,6 +647,7 @@ img, svg { display: block; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .prefs-footer { padding: 24px 0 8px; }
 .prefs-footer .btn-ghost { margin-top: 10px; }
+.hint { margin: 8px 0 0; font-size: 14px; color: var(--secondary); }
 
 /* Home: place fields (export) */
 .place-fields {
