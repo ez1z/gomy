@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY } from "./format.js";
+import { stationName, price, distance, stripParts, lineName, rainText, isRainy, walkStepText, noRouteFallback, MSG_NO_ROUTE, STRIP_INK, STRIP_BLUE, modeSummary, stripLabel, stepRows, noticeKind, MSG_MOBILITY, legendEntries } from "./format.js";
 
 describe("stationName", () => {
   it("title-cases", () => {
@@ -244,4 +244,25 @@ describe("noticeKind", () => {
     expect(noticeKind(MSG_MOBILITY)).toBe("mobility");
     expect(noticeKind("Something else went wrong.")).toBe("warning");
   });
+});
+
+describe("legendEntries", () => {
+  it("walk-train(2 lines)-walk gives Walk and each line once, in order", () => {
+    const parts = stripParts({
+      legs: [
+        { mode: "walk", min: 4 },
+        { mode: "train", min: 20, segments: [
+          { line: "Kelana Jaya", color: "#D50032", path: [[0, 0], [0, 0.01]] },
+          { line: "Ampang", color: "#E57200", path: [[0, 0.01], [0, 0.02]] },
+        ] },
+        { mode: "walk", min: 4 },
+      ],
+    });
+    expect(legendEntries(parts).map(([label]) => label)).toEqual(["Walk", "Kelana Jaya Line", "Ampang Line"]);
+  });
+  it("Grab / Bolt label for an ehail leg", () => {
+    const parts = stripParts({ legs: [{ mode: "walk", min: 2 }, { mode: "ehail", min: 10 }] });
+    expect(legendEntries(parts).map(([label]) => label)).toEqual(["Walk", "Grab / Bolt"]);
+  });
+  it("empty for no parts", () => expect(legendEntries([])).toEqual([]));
 });

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef } from "react";
-import { price, distance, stripParts, lineName, isPutrajaya, isRainy, rainText, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind } from "./format.js";
+import { price, distance, stripParts, lineName, isPutrajaya, isRainy, rainText, noRouteFallback, modeSummary, stripLabel, stepRows, noticeKind, legendEntries } from "./format.js";
 import { problemCount } from "./reports.js";
 
 const MSG_LOADING = "Finding routes. A new trip can take about 10 seconds.";
@@ -35,16 +35,6 @@ function stripText(option) {
       return `${l.mode === "ehail" ? "Grab/Bolt" : "Walk"} ${m} min`;
     })
     .join(", ");
-}
-
-// One entry per distinct walk, Grab/Bolt or line, so the legend names what the strip shows.
-function legendEntries(parts) {
-  const seen = new Map();
-  for (const p of parts) {
-    const label = p.mode === "walk" ? "Walk" : p.mode === "ehail" ? "Grab / Bolt" : lineName(p.line);
-    if (!seen.has(label)) seen.set(label, p);
-  }
-  return [...seen.entries()];
 }
 
 function Strip({ option }) {

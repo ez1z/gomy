@@ -225,3 +225,13 @@ export const MSG_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy o
 export function noticeKind(text) {
   return text === MSG_MOBILITY ? "mobility" : "warning";
 }
+
+// One entry per distinct walk, Grab/Bolt or line, so the legend names what the strip shows.
+export function legendEntries(parts) {
+  const seen = new Map();
+  for (const p of parts) {
+    const label = p.mode === "walk" ? "Walk" : p.mode === "ehail" ? "Grab / Bolt" : lineName(p.line);
+    if (!seen.has(label)) seen.set(label, p);
+  }
+  return [...seen.entries()];
+}
