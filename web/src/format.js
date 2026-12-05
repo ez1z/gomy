@@ -2,6 +2,7 @@
 
 export const STRIP_BLUE = "#1D4ED8";
 export const STRIP_INK = "#13213C";
+export const STRIP_TEAL = "#0B6E61";
 
 const KEEP_UPPER = new Set(["KL", "KLCC", "LRT", "MRT", "BRT", "KTM", "UM", "TRX", "PPR", "IOI", "KPJ", "USJ", "SS", "PJ", "PWTC", "UITM", "UPM", "UOB", "CBP", "SA", "SK", "SMK", "SJK", "SJKC", "SJKT", "AEON", "PPUM", "HKL", "UKM", "LRT3"]);
 
@@ -254,10 +255,43 @@ export function stripParts(option) {
     } else if (leg.mode === "ehail") {
       parts.push({ mode: "ehail", share: sh, color: STRIP_INK, min: leg.min || 0 });
     } else {
-      parts.push({ mode: "walk", share: sh, color: STRIP_BLUE, min: leg.min || 0 });
+      // Split the walk into its covered and open-air stretches, covered first.
+      const cs = Math.min(1, Math.max(0, Number(leg.covered_share) || 0));
+      const min = leg.min || 0;
+      if (cs > 0) parts.push({ mode: "walk", covered: true, share: sh * cs, color: STRIP_TEAL, min: min * cs });
+      if (cs < 1) parts.push({ mode: "walk", share: sh * (1 - cs), color: STRIP_BLUE, min: min * (1 - cs) });
     }
   }
   return parts;
+}
+
+// Walking minutes under cover and in the open for one option. recorded is false when no
+// walk leg carries cover data, so the card can say "no cover recorded" instead of 0.
+export function walkCoverSplit(option) {
+  let covered = 0;
+  let open = 0;
+  let recorded = false;
+  for (const leg of option?.legs ?? []) {
+    if (leg.mode !== "walk") continue;
+    const min = leg.min || 0;
+    if (typeof leg.covered_share === "number") recorded = true;
+    const cs = Math.min(1, Math.max(0, Number(leg.covered_share) || 0));
+    covered += min * cs;
+    open += min * (1 - cs);
+  }
+  covered = Math.round(covered);
+  open = Math.round(open);
+  return { covered, open, recorded };
+}
+
+// "4 min under cover · 8 min open-air", or "" when there is no walking.
+export function coverSplitText(option) {
+  const { covered, open, recorded } = walkCoverSplit(option);
+  if (covered + open === 0) return "";
+  if (!recorded) return `${open} min walking · no cover recorded`;
+  if (covered === 0) return `${open} min open-air walking`;
+  if (open === 0) return `${covered} min walking, all under cover`;
+  return `${covered} min under cover \u00b7 ${open} min open-air`;
 }
 
 // Line colours arrive as hex, sometimes without the leading "#".
@@ -415,7 +449,7 @@ export function noticeKind(text) {
 export function legendEntries(parts) {
   const seen = new Map();
   for (const p of parts) {
-    const label = p.mode === "walk" ? "Walk" : p.mode === "ehail" ? "Grab / Bolt" : lineName(p.line);
+    const label = p.mode === "walk" ? (p.covered ? "Walk, covered" : "Walk") : p.mode === "ehail" ? "Grab / Bolt" : lineName(p.line);
     if (!seen.has(label)) seen.set(label, p);
   }
   return [...seen.entries()];
