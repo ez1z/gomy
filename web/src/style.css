@@ -1996,3 +1996,49 @@ img, svg { display: block; }
 .js-walk.js-covered .js-label { color: #0B6E61; background: rgba(214,236,231,0.9); }
 .swatch-walk.swatch-covered { background: #D6ECE7; border-color: #9CCFC3; background-image: repeating-linear-gradient(90deg, #0B6E61 0 3px, transparent 3px 6px); background-size: 100% 2px; background-position: center; background-repeat: repeat-x; }
 .option-cover-split { display: flex; margin-top: 4px; }
+
+/* Trip tips (Gomy AI, with built-in fallback) */
+.tips-card {
+  margin-top: 14px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sm);
+}
+.tips-head { display: flex; align-items: center; gap: 8px; }
+.tips-icon { display: flex; color: var(--teal); }
+.tips-title { margin: 0; font-size: 15px; font-weight: 700; flex: 1; }
+.tips-source {
+  font-size: 11px; font-weight: 700; color: var(--badge-text);
+  background: var(--badge-bg); border-radius: var(--radius-pill); padding: 3px 8px;
+}
+.tips-loading { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.tips-summary { margin: 10px 0 0; font-size: 14px; line-height: 1.45; }
+.tips-lists { display: grid; gap: 10px; margin-top: 10px; }
+.tips-label { margin: 0 0 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.tips-label-do { color: var(--teal); }
+.tips-label-dont { color: var(--warn-text); }
+.tips-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.tips-list li + li { margin-top: 4px; }
+.tips-do li::marker { color: var(--teal); }
+.tips-dont li::marker { color: var(--warn-edge); }
+.tips-chat { display: grid; gap: 8px; margin-top: 12px; }
+.tips-turn { display: grid; gap: 4px; }
+.tips-q {
+  margin: 0; justify-self: end; max-width: 85%; font-size: 13px;
+  background: var(--teal-soft); border-radius: 12px 12px 2px 12px; padding: 6px 10px;
+}
+.tips-a {
+  margin: 0; max-width: 92%; font-size: 13px; line-height: 1.45;
+  background: var(--mist); border-radius: 12px 12px 12px 2px; padding: 6px 10px;
+}
+.tips-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.tips-suggest .chip { font-size: 12px; padding: 6px 10px; min-height: 0; }
+.tips-ask { display: flex; gap: 8px; margin-top: 10px; }
+.tips-input { flex: 1; min-width: 0; }
+.tips-send {
+  min-height: var(--tap); padding: 0 16px; border: none; border-radius: var(--radius-btn);
+  background: var(--teal); color: #fff; font-weight: 700; font-size: 14px; cursor: pointer;
+}
+.tips-send:disabled { opacity: 0.5; cursor: default; }

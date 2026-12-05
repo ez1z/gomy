@@ -167,7 +167,7 @@ function Notice({ kind, children }) {
   );
 }
 
-export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef, weatherSlot, wetMinutes }) {
+export default function Options({ plan, selected, onSelect, priority, share, onShare, onStartJourney, startRef, weatherSlot, wetMinutes, tipsSlot }) {
   const refs = useRef([]);
   const result = plan.result;
   const options = result?.options ?? [];
@@ -308,6 +308,7 @@ export default function Options({ plan, selected, onSelect, priority, share, onS
             );
           })()}
 
+          {chosen && tipsSlot}
           {chosen && (
             <>
               <div className="results-action">

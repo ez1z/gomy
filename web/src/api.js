@@ -150,3 +150,34 @@ export function createTrip(body) {
 export function getTrip(id, signal) {
   return getJson("trip", `/api/trips/${encodeURIComponent(id)}`, signal);
 }
+
+// Trip tips and "Ask Gomy" answers. Paths are left out: the helper only needs the steps.
+export const TIPS_TIMEOUT_MS = 20000;
+
+export function slimOption(option) {
+  if (!option) return null;
+  const keep = ["mode", "min", "km", "start", "end", "route", "from_station", "to_station", "board_at", "wait_min", "fare_estimated"];
+  return {
+    name: option.name,
+    minutes: option.minutes,
+    cost: option.cost,
+    walk_km: option.walk_km,
+    open_km: option.open_km,
+    arrive: option.arrive,
+    legs: (option.legs ?? []).map((leg) => {
+      const out = {};
+      for (const k of keep) if (leg[k] !== undefined) out[k] = leg[k];
+      if (leg.segments) out.segments = leg.segments.map((s) => ({ line: s.line, from: s.from, to: s.to }));
+      return out;
+    }),
+  };
+}
+
+export function tripTips(body, signal) {
+  return request(
+    "tips",
+    "/api/assist",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal },
+    TIPS_TIMEOUT_MS,
+  );
+}

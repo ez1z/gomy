@@ -196,3 +196,12 @@ describe("report and trip calls", () => {
     await expect(createTrip({})).rejects.toThrow("Too many shared trips. Try again later.");
   });
 });
+
+import { slimOption } from "./api.js";
+import { test as t2, expect as e2 } from "vitest";
+t2("slimOption drops map paths but keeps steps", () => {
+  const o = slimOption({ name: "Bus", minutes: 9, cost: [1, 2], walk_km: 0.3, open_km: 0.1, arrive: "x",
+    legs: [{ mode: "bus", route: "T789", path: [[1, 2]], segments: [{ line: "T789", path: [[1, 2]], from: "A", to: "B" }] }] });
+  e2(o.legs[0]).toEqual({ mode: "bus", route: "T789", segments: [{ line: "T789", from: "A", to: "B" }] });
+  e2(slimOption(null)).toBe(null);
+});
