@@ -245,5 +245,20 @@ def get_trip(trip_id: str):
 # Later tasks add /api routes ABOVE this line. The static mount must stay the
 # LAST thing registered, otherwise it would shadow the API routes.
 _dist = Path(__file__).parent / "web" / "dist"
+
+
+class _WebFiles(StaticFiles):
+    """The built web app. Hashed assets cache for a year; the HTML page is always
+    revalidated, so a new deploy shows up on the next load instead of hours later."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        if path.startswith("assets/"):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
 if _dist.is_dir():
-    app.mount("/", StaticFiles(directory=_dist, html=True), name="web")
+    app.mount("/", _WebFiles(directory=_dist, html=True), name="web")
