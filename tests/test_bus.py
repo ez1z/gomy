@@ -440,5 +440,7 @@ def test_feeder_bus_a_long_walk_away_is_dropped():
     train = {"mode": "train", "min": 20}
     assert engine._pointless_feeder({"legs": [walk, bus_leg, {"mode": "walk", "min": 3}, train]})
     assert not engine._pointless_feeder({"legs": [{**walk, "min": 5}, bus_leg, train]})
+    # a 12 minute walk to a 6 minute bus still saves walking to the station
+    assert not engine._pointless_feeder({"legs": [{**walk, "min": 12}, bus_leg, train]})
     # a bus all the way is not a feeder
     assert not engine._pointless_feeder({"legs": [walk, bus_leg, {"mode": "walk", "min": 3}]})
