@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEMO_TRIPS, activeDemo, inKlangValley } from "./geo.js";
+import { DEMO_TRIPS, activeDemo, inKlangValley, inServiceArea } from "./geo.js";
 
 describe("inKlangValley", () => {
   it("accepts KL and the bounds edges", () => {
@@ -52,5 +52,20 @@ describe("activeDemo", () => {
     expect(activeDemo(null, apu.to)).toBe(null);
     expect(activeDemo(apu.from, null)).toBe(null);
     expect(activeDemo(null, null)).toBe(null);
+  });
+});
+
+describe("inServiceArea", () => {
+  it("takes places anywhere in Malaysia", () => {
+    expect(inServiceArea(3.139, 101.6869)).toBe(true); // KL
+    expect(inServiceArea(5.4141, 100.3288)).toBe(true); // George Town
+    expect(inServiceArea(1.4927, 103.7414)).toBe(true); // Johor Bahru
+    expect(inServiceArea(1.5535, 110.3593)).toBe(true); // Kuching
+    expect(inServiceArea(5.9804, 116.0735)).toBe(true); // Kota Kinabalu
+  });
+  it("rejects places outside and bad numbers", () => {
+    expect(inServiceArea(13.7563, 100.5018)).toBe(false); // Bangkok
+    expect(inServiceArea(-6.2, 106.8)).toBe(false); // Jakarta
+    expect(inServiceArea(NaN, 101.6)).toBe(false);
   });
 });

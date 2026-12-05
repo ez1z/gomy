@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createReport, MSG_PHOTO_BIG } from "./api.js";
 import { getDeviceId } from "./device.js";
-import { inKlangValley, MSG_OUTSIDE } from "./geo.js";
+import { inServiceArea, MSG_OUTSIDE } from "./geo.js";
 import { REPORT_TYPES, NOTE_MAX, PHOTO_MAX_BYTES } from "./reports.js";
 
 const MSG_NO_TYPE = "Choose what is wrong first.";
@@ -33,7 +33,7 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const p = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        if (!inKlangValley(p.lat, p.lon)) setLocMsg(MSG_OUTSIDE);
+        if (!inServiceArea(p.lat, p.lon)) setLocMsg(MSG_OUTSIDE);
         else onPin(p);
       },
       () => setLocMsg(MSG_LOCATION),
@@ -64,7 +64,7 @@ export default function Report({ pin, onPin, onUseCenter, onClose, onSent }) {
     setError("");
     if (!type) return setError(MSG_NO_TYPE);
     if (!pin) return setError(MSG_NO_PIN);
-    if (!inKlangValley(pin.lat, pin.lon)) return setError(MSG_OUTSIDE);
+    if (!inServiceArea(pin.lat, pin.lon)) return setError(MSG_OUTSIDE);
     sendingRef.current = true;
     setStatus("sending");
     try {

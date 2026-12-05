@@ -9,7 +9,7 @@ import Journey from "./Journey.jsx";
 import { loadPrefs, savePrefs, priorityLabel, DEFAULT_PREFS } from "./prefs.js";
 import { planTrip, createTrip, getTrip } from "./api.js";
 import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.js";
-import { DEMO_TRIPS, activeDemo, inKlangValley, MSG_OUTSIDE } from "./geo.js";
+import { DEMO_TRIPS, activeDemo, inServiceArea, MSG_OUTSIDE } from "./geo.js";
 import { DEPART_CHOICES, departBounds, departError, departKey, resolveDepart, departOptions, klLocalIso, clockLabel } from "./format.js";
 import RainCard from "./RainCard.jsx";
 import { fetchHourly, chipRain, wetWalkMinutes } from "./weather.js";
@@ -238,7 +238,7 @@ export default function App() {
 
   function onPick({ lat, lon }) {
     const field = picking;
-    if (!inKlangValley(lat, lon)) {
+    if (!inServiceArea(lat, lon)) {
       setPickMsg({ field, text: MSG_OUTSIDE });
       setPicking(null);
       return;
@@ -464,7 +464,7 @@ export default function App() {
                 <>
                   <div className="planner-intro">
                     <p className="planner-intro-title">Get around KL on foot, by train or by Grab</p>
-                    <p className="planner-intro-sub">Three quick questions. We mix walking, trains and rides, keep you under cover when rain is coming, and show the price.</p>
+                    <p className="planner-intro-sub">Three quick questions. We mix walking, trains, buses and rides, keep you under cover when rain is coming, and show the price.</p>
                   </div>
                   <PlaceField
                     label="From"

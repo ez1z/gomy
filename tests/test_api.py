@@ -204,3 +204,22 @@ def test_real_engine_depart_fields(client, monkeypatch):
     assert body["weather"]["known"] is False and body["weather"]["level"] == "ok"
     body = client.get("/api/plan", params=SHORT).json()
     assert body["depart"] == "2026-12-05T14:00:00+08:00" and body["depart_is_now"] is True
+
+
+def test_plan_anywhere_in_malaysia_within_a_city(client, monkeypatch):
+    import engine as eng
+    seen = []
+    monkeypatch.setattr(eng, "plan", lambda *a, **k: seen.append(a[:4]) or
+                        {"options": [], "notices": [], "weather": {}, "walk_limit_km": 1.2,
+                         "depart": "", "depart_is_now": True})
+    # George Town, Penang: accepted now
+    r = client.get("/api/plan", params={"olat": 5.4141, "olon": 100.3288,
+                                        "dlat": 5.3547, "dlon": 100.3011})
+    assert r.status_code == 200 and seen
+    # KL to Penang is not a city trip
+    r = client.get("/api/plan", params={"olat": 3.1390, "olon": 101.6869,
+                                        "dlat": 5.4141, "dlon": 100.3288})
+    assert r.status_code == 422 and "within a city" in r.json()["detail"]
+    # Bangkok is outside
+    r = client.get("/api/plan", params={"olat": 13.75, "olon": 100.50, "dlat": 13.76, "dlon": 100.51})
+    assert r.status_code == 422
