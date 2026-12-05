@@ -24,6 +24,7 @@ export default function App() {
   const [tripId] = useState(() => tripIdFromSearch(window.location.search));
   const [editing, setEditing] = useState(initial === null && !tripId);
   const prefsOpener = useRef(null);
+  const homePrefsBtn = useRef(null);
   const wasEditing = useRef(editing);
 
   const [stage, setStage] = useState("home"); // home | results (journey comes in a later task)
@@ -110,10 +111,13 @@ export default function App() {
     setShare({ status: "idle", link: "", error: "" });
   }, [selected, plan.result, from, to]);
 
-  // After the dialog closes, put focus back on the button that opened it (on a first
-  // visit there is none yet, so Preferences handles focus itself).
+  // After the dialog closes, focus the button that opened it. On a first visit, or after a
+  // failed shared-trip load, there is no opener, so fall back to the home preferences button.
   useEffect(() => {
-    if (wasEditing.current && !editing) prefsOpener.current?.focus();
+    if (wasEditing.current && !editing) {
+      const opener = prefsOpener.current;
+      (opener?.isConnected ? opener : homePrefsBtn.current)?.focus();
+    }
     wasEditing.current = editing;
   }, [editing]);
 
@@ -289,7 +293,7 @@ export default function App() {
                   <span className="map-brand-name">Gomy</span>
                 </h1>
                 {prefs && (
-                  <button type="button" className="pref-summary-btn" aria-label={prefsLabel} onClick={openPrefs}>
+                  <button type="button" ref={homePrefsBtn} className="pref-summary-btn" aria-label={prefsLabel} onClick={openPrefs}>
                     <span>{priority}</span>
                     <span className="pref-summary-sep" aria-hidden="true">·</span>
                     <span className="pref-summary-change">change</span>

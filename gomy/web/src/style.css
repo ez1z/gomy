@@ -712,6 +712,23 @@ img, svg { display: block; }
 .field-error { margin: 8px 0 0; padding: 12px; font-size: 13px; line-height: 1.65; color: var(--warn-text); background: var(--warn-bg); border: 1px solid #ECDCA8; border-radius: 10px; }
 
 
+/* Interim: Share (Options) and Report still use these classes. Tasks 3 and 4 replace them. */
+.btn-field {
+  min-height: var(--tap);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  background: #FFFFFF;
+  border: 1px solid #CCD9D5;
+  border-radius: 8px;
+  color: #3E545F;
+  white-space: nowrap;
+}
+.btn-field:hover:not(:disabled) { background: #F5F9F8; border-color: #AFC7BE; color: #1F4D5F; }
+.btn-field:disabled { opacity: 0.55; cursor: default; }
+.field-label { display: block; margin-bottom: 4px; font-weight: 800; }
+.field-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
 /* Demo trips */
 .demo-trips { margin-bottom: 16px; }
 .demo-trips-label {
