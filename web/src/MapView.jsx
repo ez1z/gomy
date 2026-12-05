@@ -24,6 +24,11 @@ export default function MapView({
 }) {
   const elRef = useRef(null);
   const mapRef = useRef(null);
+  const fitRef = useRef(null);
+  const fit = (map, bounds, opts) => {
+    fitRef.current = { bounds, opts };
+    map.fitBounds(bounds, opts);
+  };
   const userRef = useRef(null);
   const pinLayer = useRef(null);
   const routeLayer = useRef(null);
@@ -95,10 +100,21 @@ export default function MapView({
     });
     cb.current.onViewChange?.({ bounds: map.getBounds(), center: map.getCenter() });
     st.schedule();
-    const ro = new ResizeObserver(() => map.invalidateSize());
+    // When the panel grows or shrinks, keep the trip or route in view, unless the user moved the map.
+    map.on("dragstart", () => (fitRef.current = null));
+    let resizeTimer = 0;
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize();
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        const f = fitRef.current;
+        if (f && mapRef.current) mapRef.current.fitBounds(f.bounds, f.opts);
+      }, 160);
+    });
     ro.observe(elRef.current);
     return () => {
       clearTimeout(st.timer);
+      clearTimeout(resizeTimer);
       st.ctrl?.abort();
       ro.disconnect();
       map.remove();
@@ -189,8 +205,11 @@ export default function MapView({
         .addTo(layer);
       pts.push([to.lat, to.lon]);
     }
-    if (pts.length === 2) map.fitBounds(pts, { padding: [48, 48], maxZoom: 15 });
-    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 14));
+    if (pts.length === 2) fit(map, L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15 });
+    else if (pts.length === 1) {
+      fitRef.current = null;
+      map.setView(pts[0], Math.max(map.getZoom(), 14));
+    }
   }, [from, to]);
 
   // Draw the selected option. Order: covered glow, then casings, then lines, so the glow sits underneath.
@@ -231,7 +250,7 @@ export default function MapView({
       }
     }
     [...glow, ...casings, ...lines].forEach((l) => l.addTo(layer));
-    if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), { padding: [48, 48], maxZoom: 16 });
+    if (pts.length > 1) fit(map, L.latLngBounds(pts), { padding: [48, 48], maxZoom: 16 });
   }, [option]);
 
   return <div ref={elRef} className="live-map map-region" id="map" role="region" aria-label="Map" />;

@@ -1,13 +1,27 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { searchPlaces } from "./api.js";
 import { inKlangValley, MSG_OUTSIDE } from "./geo.js";
+import { suggestPlaces } from "./places.js";
 
 const MSG_NONE = "No place found. Try another name or pick it on the map.";
 
-export default function PlaceField({ label, dot = "start", value, onChange, picking, onTogglePicking, showLocation, externalMessage }) {
+const PIN = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></svg>
+);
+const TRAIN = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="6" y="4" width="12" height="13" rx="3" /><path d="M9 17l-1 2M15 17l1 2M9 9h6" /></svg>
+);
+const SEARCH = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-4.2-4.2" /></svg>
+);
+
+// A place picker for one step: type to see local matches at once, search the whole
+// Klang Valley with the button (or Enter), use your location, or tap the map.
+export default function PlaceField({ label, question, value, onChange, picking, onTogglePicking, showLocation, externalMessage, autoFocus }) {
   const id = useId();
+  const inputRef = useRef(null);
   const [text, setText] = useState(value?.name ?? "");
-  const [state, setState] = useState("idle"); // idle | searching | results | none | error
+  const [state, setState] = useState("idle"); // idle | searching | results | none | error | locating
   const [results, setResults] = useState([]);
   const [message, setMessage] = useState("");
   const counter = useRef(0);
@@ -21,6 +35,10 @@ export default function PlaceField({ label, dot = "start", value, onChange, pick
     setMessage("");
   }, [value]);
 
+  useEffect(() => {
+    if (autoFocus && window.matchMedia?.("(min-width: 800px)").matches) inputRef.current?.focus();
+  }, [autoFocus]);
+
   function choose(place) {
     setState("idle");
     if (!inKlangValley(place.lat, place.lon)) {
@@ -33,7 +51,10 @@ export default function PlaceField({ label, dot = "start", value, onChange, pick
 
   async function runSearch() {
     const q = text.trim();
-    if (q.length < 2) return;
+    if (q.length < 2) {
+      setMessage("Type at least 2 letters.");
+      return;
+    }
     const my = ++counter.current;
     setMessage("");
     setState("searching");
@@ -56,6 +77,7 @@ export default function PlaceField({ label, dot = "start", value, onChange, pick
       return;
     }
     const my = ++counter.current;
+    setState("locating");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         if (my !== counter.current) return;
@@ -63,88 +85,125 @@ export default function PlaceField({ label, dot = "start", value, onChange, pick
       },
       (err) => {
         if (my !== counter.current) return;
+        setState("idle");
         setMessage(
           err.code === 1
-            ? "Location is blocked. Pick your start on the map."
-            : "Can't find your location. Pick your start on the map.",
+            ? "Location is blocked. Search or pick the place on the map."
+            : "Can't find your location. Search or pick the place on the map.",
         );
       },
       { timeout: 10000 },
     );
   }
 
-  function clear() {
-    counter.current++;
-    setText("");
-    setState("idle");
-    setMessage("");
-    onChange(null);
-  }
-
+  const typed = text.trim();
+  const showLocal = typed.length >= 2 && typed !== value?.name && state !== "results";
+  const local = showLocal ? suggestPlaces(typed) : [];
   const shown = message || externalMessage || "";
 
   return (
-    <div className="place-field">
-      <label className="place-label" htmlFor={id}>
-        <span className={`place-dot place-dot-${dot}`} aria-hidden="true" />
-        {label}
-      </label>
-      <div className="place-input-wrap">
+    <div className="place-step">
+      <label className="step-question" htmlFor={id}>{question}</label>
+      <div className="search-box">
+        <span className="search-box-icon" aria-hidden="true">{SEARCH}</span>
         <input
           id={id}
-          className={`place-input${picking ? " is-picking" : ""}`}
-          type="text"
+          ref={inputRef}
+          className={`search-input${picking ? " is-picking" : ""}`}
+          type="search"
           value={text}
           autoComplete="off"
           maxLength={80}
           enterKeyHint="search"
-          placeholder="Search for a place, then press Enter"
-          onChange={(e) => setText(e.target.value)}
+          aria-label={label}
+          placeholder="Station, mall, campus or address"
+          onChange={(e) => {
+            setText(e.target.value);
+            if (state === "results" || state === "none") setState("idle");
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              runSearch();
+              if (local.length && local[0].name.toLowerCase() === typed.toLowerCase()) choose(local[0]);
+              else runSearch();
             }
           }}
         />
-        <div className="place-actions">
+        {text && (
           <button
             type="button"
-            className={`small-btn${picking ? " small-btn-on" : ""}`}
-            aria-pressed={picking}
-            onClick={onTogglePicking}
+            className="search-clear"
+            aria-label={`Clear ${label}`}
+            onClick={() => {
+              counter.current++;
+              setText("");
+              setState("idle");
+              setMessage("");
+              if (value) onChange(null);
+              inputRef.current?.focus();
+            }}
           >
-            {picking ? "Tap the map" : "On map"}
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg>
           </button>
-          {showLocation && (
-            <button
-              type="button"
-              className="small-btn small-btn-icon"
-              aria-label="Use my location"
-              title="Use my location"
-              onClick={locate}
-            >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
-            </button>
-          )}
-          {value && (
-            <button type="button" className="small-btn" aria-label={`Clear ${label}`} onClick={clear}>
-              Clear
-            </button>
-          )}
-        </div>
+        )}
       </div>
+
+      <div className="quick-row">
+        {showLocation && (
+          <button type="button" className="quick-btn" onClick={locate} disabled={state === "locating"}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
+            {state === "locating" ? "Finding you…" : "My location"}
+          </button>
+        )}
+        <button type="button" className={`quick-btn${picking ? " is-on" : ""}`} aria-pressed={picking} onClick={onTogglePicking}>
+          {PIN}
+          {picking ? "Tap the map…" : "Pick on map"}
+        </button>
+      </div>
+
       <div className="field-status" role="status">
-        {state === "searching" && <p className="hint">Searching…</p>}
+        {state === "searching" && <p className="hint">Searching the Klang Valley…</p>}
         {state === "none" && <p className="hint">{MSG_NONE}</p>}
+        {picking && <p className="hint">Tap anywhere on the map to set this place.</p>}
       </div>
+
+      {(local.length > 0 || (showLocal && state !== "searching")) && (
+        <ul className="suggest-list" aria-label="Suggestions">
+          {local.map((r) => (
+            <li key={`${r.name}-${r.lat}`}>
+              <button type="button" className="suggest" onClick={() => choose(r)}>
+                <span className="suggest-icon" aria-hidden="true">{/station/i.test(r.detail) ? TRAIN : PIN}</span>
+                <span className="suggest-text">
+                  <span className="suggest-name">{r.name}</span>
+                  <span className="suggest-detail">{r.detail}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {showLocal && state !== "searching" && (
+            <li>
+              <button type="button" className="suggest suggest-more" onClick={runSearch}>
+                <span className="suggest-icon" aria-hidden="true">{SEARCH}</span>
+                <span className="suggest-text">
+                  <span className="suggest-name">Search everywhere for “{typed}”</span>
+                  <span className="suggest-detail">Addresses, shops and buildings</span>
+                </span>
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+
       {state === "results" && (
-        <ul className="place-results">
+        <ul className="suggest-list" aria-label="Search results">
           {results.map((r, i) => (
             <li key={`${r.lat},${r.lon},${i}`}>
-              <button type="button" className="result" onClick={() => choose(r)}>
-                <span className="result-name">{r.name}</span>
-                {r.detail && <span className="result-detail">{r.detail}</span>}
+              <button type="button" className="suggest" onClick={() => choose(r)}>
+                <span className="suggest-icon" aria-hidden="true">{PIN}</span>
+                <span className="suggest-text">
+                  <span className="suggest-name">{r.name}</span>
+                  {r.detail && <span className="suggest-detail">{r.detail}</span>}
+                </span>
               </button>
             </li>
           ))}
