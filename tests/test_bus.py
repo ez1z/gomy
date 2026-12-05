@@ -444,3 +444,17 @@ def test_feeder_bus_a_long_walk_away_is_dropped():
     assert not engine._pointless_feeder({"legs": [{**walk, "min": 12}, bus_leg, train]})
     # a bus all the way is not a feeder
     assert not engine._pointless_feeder({"legs": [walk, bus_leg, {"mode": "walk", "min": 3}]})
+
+
+def test_near_lists_routes_and_days(feed):
+    # Sunday 6 Dec 2026: the coming week holds Mon-Fri (WK) and Sat (SAT) for T100
+    out = bus.near((3.134, 101.686), 0.3, day=datetime(2026, 12, 6, 7, 30, tzinfo=KL), feeds=[feed])
+    assert out[0]["stop"] == "Stop 0" and out[0]["km"] == 0
+    t100 = next(r for r in out[0]["routes"] if r["route"] == "T100")
+    assert t100["days"] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+
+def test_buses_near_endpoint(client):
+    r = client.get("/api/buses/near", params={"lat": 3.121, "lon": 101.654})
+    assert r.status_code == 200 and "stops" in r.json()
+    assert client.get("/api/buses/near", params={"lat": 3.121, "lon": 101.654, "km": 5}).status_code == 422

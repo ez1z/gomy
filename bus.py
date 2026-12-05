@@ -430,6 +430,39 @@ def status():
         return {fid: _status.get(fid, "not loaded") for fid in FEEDS}
 
 
+# ---- what runs near a point ----
+
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def near(point, max_km=0.5, day=None, feeds=None):
+    """Bus stops within max_km of point, each with the routes that call there and the
+    days of the coming week they run. Used to check what the timetables hold."""
+    day = day or datetime.now(_tz())
+    week = [(day + timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
+            for i in range(7)]
+    out = []
+    for feed in (feeds_for([point]) if feeds is None else feeds):
+        running = [feed.services_on(d) for d in week]
+        for km, si in feed.stops_near(point, max_km):
+            routes = {}
+            for pi, _ in feed.at_stop.get(si, ()):
+                pat = feed.patterns[pi]
+                r = routes.setdefault(pat["route"], set())
+                for i, d in enumerate(week):
+                    if running[i] & pat["starts"].keys():
+                        r.add(i)
+            out.append({
+                "feed": feed.id, "stop": feed.stops[si][1], "km": round(km, 3),
+                "routes": [{"route": feed.routes[rid]["short"],
+                            "days": [DAY_NAMES[week[i].weekday()] for i in sorted(days)]}
+                           for rid, days in sorted(routes.items(),
+                                                   key=lambda kv: feed.routes[kv[0]]["short"])],
+            })
+    out.sort(key=lambda s: s["km"])
+    return out
+
+
 # ---- query ----
 
 def _next_departure(pat, pos, feed, at_ts):
