@@ -70,6 +70,7 @@ MAX_WAIT_MIN = 45            # a longer wait is not offered as a bus option
 MIN_RIDE_STOPS = 1
 NEXT_BUSES = 4               # departures listed per ride (first catchable one is used)
 BOARD_SLACK_MIN = 2          # spare minutes at the stop, as walks are only estimated here
+WALK_WEIGHT = 2.0            # a minute on foot counts double when picking stops and buses
 FARE_ESTIMATE = (1.0, 3.0)   # RM, shown as an estimate when the feed has no fares
 GRID = 0.01                  # degrees, stop index cell
 
@@ -529,7 +530,7 @@ def rides(origin, dest, depart_ts, max_access_km=MAX_ACCESS_KM, limit=3, feeds=N
                     sd = pat["stops"][j]
                     if sd in near_d:
                         walk_d = near_d[sd] * DETOUR / WALK_KMH * 60
-                        cost = pat["offsets"][j] + walk_d
+                        cost = pat["offsets"][j] + WALK_WEIGHT * walk_d
                         if end is None or cost < end[0]:
                             end = (cost, j, walk_d)
                 if end is None:
@@ -551,14 +552,16 @@ def rides(origin, dest, depart_ts, max_access_km=MAX_ACCESS_KM, limit=3, feeds=N
                     board_options.append(int(nxt))
                 ride = pat["offsets"][j] - pat["offsets"][pos]
                 total = walk_o + wait + ride + walk_d
+                # the stop next door beats a walk to the stop after it for the same bus
+                weighted = total + (WALK_WEIGHT - 1) * (walk_o + walk_d)
                 key = (feed.id, pat["route"])
-                if key in best and best[key]["total"] <= total:
+                if key in best and best[key]["_weighted"] <= weighted:
                     continue
                 route = feed.routes[pat["route"]]
                 fare, estimated = feed.fare(pat["route"])
                 stops = [feed.stops[si] for si in pat["stops"][pos:j + 1]]
                 best[key] = {
-                    "total": total, "operator": feed.operator, "feed": feed.id,
+                    "total": total, "_weighted": weighted, "operator": feed.operator, "feed": feed.id,
                     "route": route["short"], "route_long": route["long"],
                     "color": route["color"],
                     "from_stop": stops[0][1], "to_stop": stops[-1][1],
@@ -569,5 +572,7 @@ def rides(origin, dest, depart_ts, max_access_km=MAX_ACCESS_KM, limit=3, feeds=N
                     "wait_min": wait, "ride_min": ride,
                     "fare": fare, "fare_estimated": estimated,
                 }
-    out = sorted(best.values(), key=lambda r: r["total"])
-    return out[:limit]
+    out = sorted(best.values(), key=lambda r: r["_weighted"])[:limit]
+    for r in out:
+        del r["_weighted"]
+    return out
