@@ -12,3 +12,5 @@ services:
         generateValue: true
       - key: GOMY_PROXY_HOPS
         value: "1"
+      - key: GEMINI_API_KEY
+        sync: false

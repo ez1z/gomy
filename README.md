@@ -103,6 +103,8 @@ Behind a proxy every client arrives from the proxy's IP, so the per-IP limits on
 | `GOMY_GTFS_DIR` | Disk cache directory for downloaded bus GTFS zips | `gtfs_cache` |
 | `GOMY_PROXY_HOPS` | Trusted proxies in front of the app (see above) | `0` |
 | `GOMY_ADMIN_TOKEN` | Enables hiding reports. Unset means the hide route returns 404. | unset |
+| `GEMINI_API_KEY` | Free Google AI Studio key. Turns on Gemini-written trip tips and Ask Gomy answers; without it, built-in tips are used. | unset |
+| `GOMY_AI_MODEL` | Gemini model for trip tips | `gemini-2.5-flash` |
 
 Hide a report:
 

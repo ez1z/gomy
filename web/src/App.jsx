@@ -12,6 +12,7 @@ import { buildTripBody, shareUrl, tripIdFromSearch, tripState } from "./reports.
 import { DEMO_TRIPS, activeDemo, inServiceArea, MSG_OUTSIDE } from "./geo.js";
 import { DEPART_CHOICES, departBounds, departError, departKey, resolveDepart, departOptions, klLocalIso, clockLabel } from "./format.js";
 import RainCard from "./RainCard.jsx";
+import TripTips from "./TripTips.jsx";
 import { fetchHourly, chipRain, wetWalkMinutes } from "./weather.js";
 import { firstFocusable } from "./focus.js";
 
@@ -653,6 +654,15 @@ export default function App() {
                       }}
                     />
                   )
+                }
+                tipsSlot={
+                  <TripTips
+                    option={chosenOption}
+                    from={from}
+                    to={to}
+                    weather={plan.result?.weather}
+                    prefs={prefs ?? DEFAULT_PREFS}
+                  />
                 }
                 wetMinutes={weatherKnown ? null : (o) => wetWalkMinutes(o, wxRows)}
                 plan={plan}

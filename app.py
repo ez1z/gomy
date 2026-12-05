@@ -2,6 +2,7 @@ from pathlib import Path
 
 from typing import Literal
 
+import json
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+import assistant
 import bus
 import engine
 import services
@@ -31,7 +33,8 @@ app = FastAPI(title="Gomy", lifespan=lifespan)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "weather": dict(services.WEATHER_SOURCE), "bus_feeds": bus.status()}
+    return {"status": "ok", "weather": dict(services.WEATHER_SOURCE), "bus_feeds": bus.status(),
+            "ai": assistant.ai_enabled()}
 
 
 # Peninsular Malaysia, Sabah and Sarawak. Trips stay within one city or town.
@@ -252,6 +255,30 @@ def get_trip(trip_id: str):
     if trip is None:
         raise HTTPException(404, "Trip not found or expired.")
     return trip
+
+
+class AssistBody(BaseModel):
+    option: dict
+    origin_label: str = Field("", max_length=120)
+    destination_label: str = Field("", max_length=120)
+    weather: dict = Field(default_factory=dict)
+    preferences: dict = Field(default_factory=dict)
+    question: str = Field("", max_length=300)
+    history: list = Field(default_factory=list, max_length=6)
+
+
+ASSIST_MAX_BYTES = 30000
+
+
+@app.post("/api/assist")
+def assist(request: Request, body: AssistBody):
+    data = body.model_dump()
+    if len(json.dumps(data, default=str)) > ASSIST_MAX_BYTES:
+        raise HTTPException(413, "That trip is too large to send.")
+    try:
+        return assistant.advise(data, client_ip(request))
+    except Exception:
+        raise HTTPException(502, "Trip tips are not available right now.")
 
 
 # Later tasks add /api routes ABOVE this line. The static mount must stay the
