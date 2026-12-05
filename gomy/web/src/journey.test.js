@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceStep, distanceM, endPoints, remainingMin } from "./journey.js";
+import { advanceStep, announcement, distanceM, endPoints, remainingMin } from "./journey.js";
 
 const KL_SENTRAL = [3.1339, 101.6869];
 const BUKIT_BINTANG = [3.1466, 101.7104];
@@ -91,5 +91,22 @@ describe("remainingMin", () => {
   });
   it("treats a missing minute value as zero", () => {
     expect(remainingMin([{ min: undefined }, { min: 5 }], 0)).toBe(5);
+  });
+});
+
+describe("announcement", () => {
+  it("names the step and its meta", () => {
+    expect(announcement("following", "Walk to Pasar Seni", "400 m · 5 min")).toBe("Walk to Pasar Seni. 400 m · 5 min");
+  });
+  it("gives the step alone when there is no meta", () => {
+    expect(announcement("waiting", "You have arrived", "")).toBe("You have arrived");
+  });
+  it("gives the location error instead of the step", () => {
+    expect(announcement("blocked", "Walk to Pasar Seni", "400 m")).toBe("Location is blocked");
+    expect(announcement("failed", "Walk to Pasar Seni", "")).toBe("Can't find your location");
+    expect(announcement("unavailable", "Walk to Pasar Seni", "")).toBe("This browser can't share your location.");
+  });
+  it("does not change with the status while waiting or following", () => {
+    expect(announcement("waiting", "A", "B")).toBe(announcement("following", "A", "B"));
   });
 });

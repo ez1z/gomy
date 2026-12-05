@@ -1,4 +1,20 @@
 const EARTH_RADIUS_M = 6371000;
+
+export const PILL_TEXT = {
+  waiting: "Waiting for location",
+  following: "Following your location",
+  blocked: "Location is blocked",
+  failed: "Can't find your location",
+  unavailable: "This browser can't share your location.",
+};
+const ERROR_STATUSES = new Set(["blocked", "failed", "unavailable"]);
+
+// Text for the one polite status node: the location error while there is one, otherwise the
+// current step. Distance is left out on purpose so GPS updates are not read aloud.
+export function announcement(status, action, meta) {
+  if (ERROR_STATUSES.has(status)) return PILL_TEXT[status];
+  return [action, meta].filter(Boolean).join(". ");
+}
 const toRad = (deg) => (deg * Math.PI) / 180;
 
 // Great-circle distance in metres between two [lat, lon] points (haversine).

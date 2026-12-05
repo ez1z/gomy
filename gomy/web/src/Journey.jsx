@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ICON } from "./Options.jsx";
 import { stepRows } from "./format.js";
-import { advanceStep, distanceM, endPoints, remainingMin } from "./journey.js";
+import { advanceStep, announcement, distanceM, endPoints, PILL_TEXT, remainingMin } from "./journey.js";
 
 const GEO_OPTIONS = { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 };
-
-const PILL_TEXT = {
-  waiting: "Waiting for location",
-  following: "Following your location",
-  blocked: "Location is blocked",
-  failed: "Can't find your location",
-  unavailable: "This browser can't share your location.",
-};
 
 // Live guidance over the map for the selected option. Position comes from the browser;
 // the steps and their end points come from the option already on screen (no API calls).
@@ -83,7 +75,8 @@ export default function Journey({ option, to, onEnd, onPos }) {
         </div>
       </div>
 
-      <div className="live-instruction" aria-live="polite">
+      <p role="status" className="visually-hidden">{announcement(status, action, meta)}</p>
+      <div className="live-instruction">
         <div className="live-instruction-icon">{ICON[kind]}</div>
         <div className="live-instruction-text">
           <p className="live-instruction-distance">{distance}</p>
@@ -112,7 +105,7 @@ export default function Journey({ option, to, onEnd, onPos }) {
           </div>
           <div className="live-progress-meta">
             <span>{`Step ${Math.min(index + 1, n)} of ${n}`}</span>
-            <span>Moves when you move</span>
+            <span>Times are estimates, not live</span>
           </div>
         </div>
       </div>
