@@ -611,7 +611,8 @@ img, svg { display: block; }
   padding: 18px 0;
   min-width: 0;
 }
-.pref-group legend { padding: 0; width: 100%; }
+.pref-group legend { padding: 0; float: left; width: 100%; }
+.pref-group > legend ~ * { clear: both; }
 .pref-group-head {
   display: flex;
   gap: 12px;
