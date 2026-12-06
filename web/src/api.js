@@ -17,6 +17,7 @@ export function planQuery(from, to, prefs, simulateRain = false, depart = null) 
     train: String(!!prefs.train),
     bus: String(prefs.bus !== false),
     ehail: String(!!prefs.ehail),
+    fewer_changes: String(!!prefs.fewer_changes),
     simulate_rain: String(!!simulateRain),
   });
   if (depart) p.set("depart", String(depart));

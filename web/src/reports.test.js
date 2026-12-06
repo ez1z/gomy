@@ -66,7 +66,7 @@ describe("share links", () => {
       { ...DEFAULT_PREFS, extra: 1 },
       "Fastest",
     );
-    expect(Object.keys(body.preferences).sort()).toEqual(["bus", "ehail", "keep_dry", "mobility", "priority", "train", "walk"]);
+    expect(Object.keys(body.preferences).sort()).toEqual(["bus", "ehail", "fewer_changes", "keep_dry", "mobility", "priority", "train", "walk"]);
     expect(body.origin_label).toHaveLength(120);
     expect(body).toMatchObject({ olat: 3.1, olon: 101.7, dlat: 3.2, dlon: 101.6, destination_label: "B", option_name: "Fastest" });
   });

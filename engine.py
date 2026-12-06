@@ -36,6 +36,7 @@ RM_PER_MIN = {"budget": 6.0, "mix": 2.0, "fastest": 0.5}   # minutes one ringgit
 WALK_WEIGHT = {"little": 2.0, "some": 1.0, "lots": 0.4}
 MOBILITY_WALK_WEIGHT = 3.0
 TRANSFER_PENALTY_MIN = 4   # per change between vehicles (or train lines)
+FEWER_CHANGES_PENALTY_MIN = 15  # extra per change for someone who asked for fewer changes
 # Longest walk to or from one station or bus stop, by the walk setting. A station
 # further than this is reached by bus or Grab/Bolt instead, never by a long walk.
 ACCESS_WALK_KM = {"little": 0.5, "some": 1.0, "lots": 1.5}
@@ -499,14 +500,16 @@ def changes(option):
     return max(0, rides - 1)
 
 
-def score(option, priority, walk="some", mobility=False):
-    """Lower is better: minutes, money by priority, walking by the walk setting, changes,
-    and weather (option["weather_penalty"] minutes)."""
+def score(option, priority, walk="some", mobility=False, fewer_changes=False):
+    """Lower is better: minutes, money by priority, walking by the walk setting, changes
+    (weighed far more for someone who asked for fewer), and weather
+    (option["weather_penalty"] minutes)."""
+    per_change = TRANSFER_PENALTY_MIN + (FEWER_CHANGES_PENALTY_MIN if fewer_changes else 0)
     mean_cost = (option["cost"][0] + option["cost"][1]) / 2
     walk_min = option.get("walk_km", 0) / WALK_KMH * 60
     return (option["minutes"] + RM_PER_MIN[priority] * mean_cost
             + walk_weight(walk, mobility) * walk_min
-            + TRANSFER_PENALTY_MIN * changes(option)
+            + per_change * changes(option)
             + OFF_MODE_PENALTY_MIN * len(option.get("off_modes", ()))
             + BREAK_PENALTY_MIN * len(option.get("breaks", ()))
             + option.get("weather_penalty", 0))
@@ -1063,6 +1066,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     priority = prefs.get("priority", "mix")
     walk_pref = prefs.get("walk", "some")
     mobility = prefs.get("mobility", False)
+    fewer_changes = bool(prefs.get("fewer_changes", False))
     use_train = prefs.get("train", True)
     use_ehail = prefs.get("ehail", True)
     use_bus = prefs.get("bus", True)
@@ -1109,7 +1113,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
 
     def rank(specs):
         return score({**est(specs), "legs": [{"mode": s[0]} for s in specs]},
-                     priority, walk_pref, mobility)
+                     priority, walk_pref, mobility, fewer_changes)
 
     def gather(cap, with_train, with_ehail, with_bus, bus_access, any_end=False):
         """Candidate spec lists. any_end lets a ride or bus reach a station at an end that
@@ -1332,7 +1336,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     # an option that is slower, dearer and walks more than another is never shown
     options = drop_dominated(options)
     options = _drop_pointless_hybrids(options)
-    options.sort(key=lambda op: score(op, priority, walk_pref, mobility))
+    options.sort(key=lambda op: score(op, priority, walk_pref, mobility, fewer_changes))
     for op in options:
         op.pop("_specs", None)
         op.pop("_skipped", None)

@@ -8,6 +8,7 @@ export const DEFAULT_PREFS = {
   train: true,
   bus: true,
   ehail: true,
+  fewer_changes: false,
 };
 
 const bool = (v) => typeof v === "boolean";
@@ -19,6 +20,7 @@ const VALID = {
   train: bool,
   bus: bool,
   ehail: bool,
+  fewer_changes: bool,
 };
 
 // Keep only the known keys, each validated; anything else falls back to the default.

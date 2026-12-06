@@ -16,7 +16,7 @@ describe("prefs", () => {
 
   it("has the documented defaults", () => {
     expect(DEFAULT_PREFS).toEqual({
-      priority: "mix", walk: "some", keep_dry: true, mobility: false, train: true, bus: true, ehail: true,
+      priority: "mix", walk: "some", keep_dry: true, mobility: false, train: true, bus: true, ehail: true, fewer_changes: false,
     });
   });
 

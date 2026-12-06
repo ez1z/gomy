@@ -19,7 +19,7 @@ function labelNode(text) {
 // One map. Layers kept in refs: route (selected option), pins (start/end), reports
 // (active problem markers, fetched for the visible bounds) and the draggable report pin.
 export default function MapView({
-  from, to, picking, onPick, option, userPos,
+  from, to, stops = [], picking, onPick, option, userPos,
   reportPin, onReportPin, onViewChange, onSelectReport, reportsVersion,
 }) {
   const elRef = useRef(null);
@@ -205,12 +205,26 @@ export default function MapView({
         .addTo(layer);
       pts.push([to.lat, to.lon]);
     }
-    if (pts.length === 2) fit(map, L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15 });
+    // Stops on the way that are not this part's start or end: small numbered pins.
+    const same = (a, b) => a && b && a.lat === b.lat && a.lon === b.lon;
+    stops.forEach((st, i) => {
+      if (same(st, from) || same(st, to)) return;
+      L.marker([st.lat, st.lon], {
+        interactive: false,
+        keyboard: false,
+        icon: L.divIcon({ className: "stop-pin-wrap", html: `<span class="stop-pin">${i + 1}</span>`, iconSize: [24, 24], iconAnchor: [12, 12] }),
+      })
+        .bindTooltip(labelNode(`Stop ${i + 1}: ${st.name}`), { direction: "top", offset: [0, -10] })
+        .addTo(layer);
+      if (from && to) pts.push([st.lat, st.lon]);
+    });
+    if (pts.length >= 2) fit(map, L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15 });
     else if (pts.length === 1) {
       fitRef.current = null;
       map.setView(pts[0], Math.max(map.getZoom(), 14));
     }
-  }, [from, to]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [from, to, stops.map((st) => `${st.lat},${st.lon}`).join(";")]);
 
   // Draw the selected option. Order: covered glow, then casings, then lines, so the glow sits underneath.
   useEffect(() => {

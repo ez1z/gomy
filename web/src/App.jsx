@@ -17,6 +17,11 @@ import { fetchHourly, chipRain, wetWalkMinutes } from "./weather.js";
 import { firstFocusable } from "./focus.js";
 import { PEEK_PX, sheetHeights, snapSheet, tapSheet } from "./sheet.js";
 import { price } from "./format.js";
+import { DEFAULT_STAY_MIN, MAX_STOPS, STAY_CHOICES, bestOrder, departAfter, moveStop, stayLabel } from "./stops.js";
+
+const IDLE_PLAN = { status: "idle", result: null, error: null };
+const LOADING_PLAN = { status: "loading", result: null, error: null };
+const MSG_LEG_BEFORE = "The part of the trip before this one has no route yet, so this part can't be timed.";
 
 // The element that had focus before a dialog or report opened, or null.
 function currentFocus() {
@@ -57,11 +62,30 @@ export default function App() {
   const [departPick, setDepartPick] = useState("");
   const departId = useId();
   const departInputId = useId();
-  const [plan, setPlan] = useState({ status: "idle", result: null, error: null });
-  const [selected, setSelected] = useState(0);
+  // Stops on the way: [{ id, place, stay }] in the user's order. Gomy picks the order
+  // ("auto") until the user moves a stop ("manual").
+  const [stops, setStops] = useState([]);
+  const [orderMode, setOrderMode] = useState("auto");
+  const [stopDraft, setStopDraft] = useState({ place: null, stay: DEFAULT_STAY_MIN });
+  const stopSeq = useRef(0);
+  const stayId = useId();
+  // One plan per part of the trip (start to stop 1, stop 1 to stop 2, ... to the end).
+  const [leg, setLeg] = useState(0);
+  const [legPlans, setLegPlans] = useState([]);
+  const [legSel, setLegSel] = useState([]);
+  const chainCtrl = useRef(null);
   const requestId = useRef(0);
   const pendingOption = useRef(null);
   const [tripError, setTripError] = useState("");
+
+  const ordered = orderMode === "auto" ? bestOrder(from, stops, to) : stops;
+  const points = from && to ? [from, ...ordered.map((st) => st.place), to] : [];
+  const legCount = Math.max(1, points.length - 1);
+  const legI = Math.min(leg, legCount - 1);
+  const legFrom = points.length ? points[legI] : from;
+  const legTo = points.length ? points[legI + 1] : to;
+  const plan = legPlans[legI] ?? IDLE_PLAN;
+  const selected = legSel[legI] ?? 0;
 
   const [view, setView] = useState("plan"); // plan | report | details
   // Phone bottom sheet: peek (map nearly full screen), mid, or full.
@@ -94,6 +118,7 @@ export default function App() {
         const st = tripState(trip);
         pendingOption.current = st.optionName;
         setPrefs(st.prefs);
+        setStops([]);
         setFrom(st.from);
         setTo(st.to);
         setStep("when");
@@ -153,39 +178,104 @@ export default function App() {
     wasEditing.current = editing;
   }, [editing]);
 
-  // Plan whenever both places (or prefs, the rain demo or the departure) change; ignore stale replies.
-  // Relative departures ("In 30 min") are worked out here, when the plan starts.
+  // Plan each part of the trip in turn: the next part leaves a stop after the stay, so its
+  // times and rain check are for when you will really be walking it. A newer plan cancels an older one.
   const depKey = departKey(departChoice, departPick);
-  useEffect(() => {
+
+  async function runChain(pts, stays, start, firstDepart) {
     const id = ++requestId.current;
-    if (!from || !to) {
-      setPlan({ status: "idle", result: null, error: null });
-      return;
-    }
-    setPlan({ status: "loading", result: null, error: null });
-    setSelected(0);
-    setTripError("");
+    chainCtrl.current?.abort();
     const ctrl = new AbortController();
-    const depart = resolveDepart(departChoice, departPick, new Date());
-    planTrip(from, to, prefs ?? DEFAULT_PREFS, rain, ctrl.signal, depart)
-      .then((result) => {
-        if (id !== requestId.current) return;
-        setPlan({ status: "done", result, error: null });
+    chainCtrl.current = ctrl;
+    const n = pts.length - 1;
+    const failFrom = (k, error) =>
+      setLegPlans((old) =>
+        old.map((p, j) => (j === k ? { status: "error", result: null, error } : j > k ? { status: "error", result: null, error: MSG_LEG_BEFORE } : p)),
+      );
+    setLegPlans((old) => Array.from({ length: n }, (_, k) => (k < start ? old[k] ?? IDLE_PLAN : LOADING_PLAN)));
+    setLegSel((old) => Array.from({ length: n }, (_, k) => (k < start ? old[k] ?? 0 : 0)));
+    let depart = firstDepart;
+    for (let k = start; k < n; k++) {
+      let result;
+      try {
+        result = await planTrip(pts[k], pts[k + 1], prefs ?? DEFAULT_PREFS, rain, ctrl.signal, depart);
+      } catch (e) {
+        if (e?.name === "AbortError" || id !== requestId.current) return;
+        if (k === 0) pendingOption.current = null;
+        failFrom(k, e.message);
+        return;
+      }
+      if (id !== requestId.current) return;
+      let sel = 0;
+      if (k === 0 && pendingOption.current) {
         const want = pendingOption.current;
         pendingOption.current = null;
-        if (want) {
-          const idx = (result?.options ?? []).findIndex((o) => o.name === want);
-          if (idx >= 0) setSelected(idx);
+        const idx = (result?.options ?? []).findIndex((o) => o.name === want);
+        if (idx >= 0) sel = idx;
+      }
+      setLegPlans((old) => old.map((p, j) => (j === k ? { status: "done", result, error: null } : p)));
+      setLegSel((old) => old.map((v, j) => (j === k ? sel : v)));
+      if (k < n - 1) {
+        depart = departAfter(result?.options?.[sel]?.arrive, stays[k]);
+        if (!depart) {
+          failFrom(k + 1, MSG_LEG_BEFORE);
+          return;
         }
-      })
-      .catch((e) => {
-        if (e?.name === "AbortError") return;
-        if (id !== requestId.current) return;
-        pendingOption.current = null;
-        setPlan({ status: "error", result: null, error: e.message });
-      });
-    return () => ctrl.abort();
-  }, [from, to, prefs, rain, depKey]);
+      }
+    }
+  }
+
+  const tripKey = points.length
+    ? JSON.stringify([points.map((p) => [p.lat, p.lon]), ordered.map((st) => st.stay), prefs, rain, depKey])
+    : "";
+  useEffect(() => {
+    setLeg(0);
+    if (!tripKey) {
+      ++requestId.current;
+      chainCtrl.current?.abort();
+      setLegPlans([]);
+      setLegSel([]);
+      return;
+    }
+    setTripError("");
+    runChain(points, ordered.map((st) => st.stay), 0, resolveDepart(departChoice, departPick, new Date()));
+    return () => chainCtrl.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripKey]);
+
+  // Picking another route on one part re-times the parts after it.
+  function selectOption(i) {
+    if (i === selected) return;
+    setLegSel((old) => old.map((v, j) => (j === legI ? i : v)));
+    if (legI >= legCount - 1) return;
+    const depart = departAfter(plan.result?.options?.[i]?.arrive, ordered[legI].stay);
+    if (depart) runChain(points, ordered.map((st) => st.stay), legI + 1, depart);
+  }
+
+  function moveTo(i, dir) {
+    setStops(moveStop(ordered, i, dir));
+    setOrderMode("manual");
+  }
+
+  function removeStop(id) {
+    setStops((list) => list.filter((st) => st.id !== id));
+  }
+
+  function openStop() {
+    setPicking(null);
+    setPickMsg({ field: null, text: "" });
+    setStopDraft({ place: null, stay: DEFAULT_STAY_MIN });
+    setStep("stop");
+  }
+
+  function addStop() {
+    if (!stopDraft.place) return;
+    stopSeq.current += 1;
+    const id = `s${stopSeq.current}`;
+    setStops((list) => [...list, { id, place: stopDraft.place, stay: stopDraft.stay }]);
+    setPicking(null);
+    setStep("when");
+  }
 
   const priority = prefs ? priorityLabel(prefs.priority) : "";
   const prefsLabel = `Priority: ${priority}. Change travel preferences`;
@@ -198,27 +288,29 @@ export default function App() {
     const local = resolveDepart(departChoice, departPick, departNow) ?? klLocalIso(departNow);
     return `${local}:00+08:00`;
   })();
-  const best = plan.status === "done" ? plan.result?.options?.[0] : null;
+  const best = legPlans[0]?.status === "done" ? legPlans[0].result?.options?.[0] : null;
   const chosenOption = plan.status === "done" ? plan.result?.options?.[selected] : null;
   const weatherKnown = plan.status === "done" && plan.result?.weather?.known;
 
-  // Hourly rain for the start of the trip, fetched by this device (works even when the server can't).
+  // Hourly rain where this part of the trip starts, fetched by this device (works even when the server can't).
+  const wxAt = stage === "results" && legFrom ? legFrom : from;
   useEffect(() => {
-    if (!from) {
+    if (!wxAt) {
       setWxRows([]);
       return;
     }
     const ctrl = new AbortController();
-    fetchHourly(from.lat, from.lon, ctrl.signal)
+    fetchHourly(wxAt.lat, wxAt.lon, ctrl.signal)
       .then(setWxRows)
       .catch(() => {});
     return () => ctrl.abort();
-  }, [from]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wxAt?.lat, wxAt?.lon]);
 
   // Keep the step in line with what is filled in.
   useEffect(() => {
     if (!from) setStep("from");
-    else if (!to && step === "when") setStep("to");
+    else if (!to && (step === "when" || step === "stop")) setStep("to");
   }, [from, to, step]);
 
   function leaveAt(ts) {
@@ -238,6 +330,12 @@ export default function App() {
   }
 
   function setPlace(field, place) {
+    if (field === "stop") {
+      setStopDraft((d) => ({ ...d, place }));
+      setPicking(null);
+      setPickMsg({ field: null, text: "" });
+      return;
+    }
     (field === "from" ? setFrom : setTo)(place);
     setPicking(null);
     setPickMsg({ field: null, text: "" });
@@ -381,8 +479,9 @@ export default function App() {
       <div className={`app${stage === "results" && view === "plan" ? " is-results" : ""}${sheetPx !== null ? " has-sheet-h" : ""}${dragH !== null ? " is-dragging" : ""}${peeking ? " sheet-peek" : ""}`} inert={editing} aria-hidden={editing || undefined}>
         <div className={`map-area${stage === "journey" ? " map-area-journey" : ""}`}>
           <MapView
-            from={from}
-            to={to}
+            from={stage === "home" ? from : legFrom}
+            to={stage === "home" ? to : legTo}
+            stops={ordered.map((st) => st.place)}
             picking={picking}
             onPick={onPick}
             option={plan.result?.options?.[selected] ?? null}
@@ -395,7 +494,7 @@ export default function App() {
           />
 
           {stage === "journey" && to && (
-            <Journey option={plan.result?.options?.[selected] ?? null} to={to} onEnd={endJourney} onPos={setUserPos} />
+            <Journey option={plan.result?.options?.[selected] ?? null} to={legTo} onEnd={endJourney} onPos={setUserPos} />
           )}
 
           <div className="map-topbar" hidden={stage === "journey"}>
@@ -417,6 +516,7 @@ export default function App() {
                   <span className="map-trip-pill-dot" aria-hidden="true" />
                   <span className="map-trip-pill-text">
                     {from.name} <span className="map-trip-arrow" aria-hidden="true">→</span> {to.name}
+                    {ordered.length > 0 && <span className="map-trip-stops"> · {ordered.length} {ordered.length === 1 ? "stop" : "stops"}</span>}
                   </span>
                 </div>
                 {prefs && (
@@ -498,9 +598,9 @@ export default function App() {
               {tripError && !from && !to && <p className="field-error" role="alert">{tripError}</p>}
 
               <div className="step-head">
-                <ol className="step-dots" aria-label={`Step ${["from", "to", "when"].indexOf(step) + 1} of 3`}>
+                <ol className="step-dots" aria-label={`Step ${(step === "stop" ? 2 : ["from", "to", "when"].indexOf(step)) + 1} of 3`}>
                   {["from", "to", "when"].map((k, i) => {
-                    const idx = ["from", "to", "when"].indexOf(step);
+                    const idx = step === "stop" ? 2 : ["from", "to", "when"].indexOf(step);
                     return <li key={k} className={i < idx ? "is-done" : i === idx ? "is-on" : ""} aria-hidden="true" />;
                   })}
                 </ol>
@@ -510,7 +610,7 @@ export default function App() {
                     className="step-back"
                     onClick={() => {
                       setPicking(null);
-                      setStep(step === "when" ? "to" : "from");
+                      setStep(step === "stop" ? "when" : step === "when" ? "to" : "from");
                     }}
                   >
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
@@ -527,7 +627,7 @@ export default function App() {
                     <span className="trip-summary-name">{from?.name ?? "Choose a start"}</span>
                     <span className="trip-summary-edit" aria-hidden="true">Change</span>
                   </button>
-                  {step === "when" && (
+                  {(step === "when" || step === "stop") && (
                     <button type="button" className="trip-summary-row" onClick={() => setStep("to")} aria-label={`To ${to?.name ?? "not set"}. Change`}>
                       <span className="place-dot place-dot-end" aria-hidden="true" />
                       <span className="trip-summary-label">To</span>
@@ -543,6 +643,7 @@ export default function App() {
                       onClick={() => {
                         setFrom(to);
                         setTo(from);
+                        setStops((list) => [...list].reverse());
                         setPicking(null);
                       }}
                     >
@@ -550,6 +651,87 @@ export default function App() {
                     </button>
                   )}
                 </div>
+              )}
+
+              {step === "when" && (
+                <div className="stops-box">
+                  {ordered.length > 0 && (
+                    <ol className="stops-list" aria-label="Stops on the way">
+                      {ordered.map((st, i) => (
+                        <li key={st.id} className="stop-row">
+                          <span className="stop-num" aria-hidden="true">{i + 1}</span>
+                          <span className="stop-text">
+                            <span className="stop-name">{st.place.name}</span>
+                            <span className="stop-stay">Stay {stayLabel(st.stay)}</span>
+                          </span>
+                          <span className="stop-actions">
+                            <button type="button" className="stop-btn" aria-label={`Move ${st.place.name} earlier`} disabled={i === 0} onClick={() => moveTo(i, -1)}>
+                              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+                            </button>
+                            <button type="button" className="stop-btn" aria-label={`Move ${st.place.name} later`} disabled={i === ordered.length - 1} onClick={() => moveTo(i, 1)}>
+                              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                            </button>
+                            <button type="button" className="stop-btn" aria-label={`Remove ${st.place.name}`} onClick={() => removeStop(st.id)}>
+                              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                            </button>
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {ordered.length > 1 &&
+                    (orderMode === "auto" ? (
+                      <p className="stops-note">Gomy put your stops in the order with the least travel. Use the arrows to change it.</p>
+                    ) : (
+                      <p className="stops-note">
+                        Your own order.{" "}
+                        <button type="button" className="link-btn" onClick={() => setOrderMode("auto")}>Use Gomy's order</button>
+                      </p>
+                    ))}
+                  {ordered.length < MAX_STOPS && (
+                    <button type="button" className="stops-add" onClick={openStop}>
+                      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                      {ordered.length ? "Add another stop" : "Add a stop on the way"}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {step === "stop" && (
+                <>
+                  <PlaceField
+                    label="Stop"
+                    question="Where do you want to stop on the way?"
+                    value={stopDraft.place}
+                    onChange={(p) => setPlace("stop", p)}
+                    picking={picking === "stop"}
+                    onTogglePicking={() => togglePicking("stop")}
+                    autoFocus
+                    externalMessage={pickMsg.field === "stop" ? pickMsg.text : ""}
+                  />
+                  <div className="stay-picker" role="group" aria-labelledby={stayId}>
+                    <p className="step-question" id={stayId}>How long will you stay there?</p>
+                    <div className="demo-chips">
+                      {STAY_CHOICES.map((c) => {
+                        const on = stopDraft.stay === c.min;
+                        return (
+                          <button
+                            key={c.min}
+                            type="button"
+                            className={`demo-chip${on ? " demo-chip-active" : ""}`}
+                            aria-pressed={on}
+                            onClick={() => setStopDraft((d) => ({ ...d, stay: c.min }))}
+                          >
+                            {c.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <button type="button" className="btn-primary btn-next" disabled={!stopDraft.place} onClick={addStop}>
+                    Add stop
+                  </button>
+                </>
               )}
 
               {step === "from" && (
@@ -586,6 +768,7 @@ export default function App() {
                             className={`demo-chip${on ? " demo-chip-active" : ""}`}
                             aria-pressed={on}
                             onClick={() => {
+                              setStops([]);
                               setFrom(t.from);
                               setTo(t.to);
                               setPicking(null);
@@ -731,6 +914,34 @@ export default function App() {
               <div className="results-head">
                 <h2 className="panel-title" tabIndex={-1} ref={resultsHeading}>Route options</h2>
               </div>
+              {legCount > 1 && (
+                <div className="leg-tabs" role="group" aria-label="Parts of your trip">
+                  {points.slice(0, -1).map((p, k) => {
+                    const lp = legPlans[k];
+                    const o = lp?.result?.options?.[legSel[k] ?? 0];
+                    const meta =
+                      lp?.status === "loading"
+                        ? "Planning..."
+                        : o
+                          ? `${clockLabel(o.legs?.[0]?.start)} to ${clockLabel(o.arrive)}`
+                          : lp?.status === "error" || lp?.status === "done"
+                            ? "No route"
+                            : "";
+                    return (
+                      <button key={k} type="button" className={`leg-tab${k === legI ? " is-on" : ""}`} aria-pressed={k === legI} onClick={() => setLeg(k)}>
+                        <span className="leg-tab-num" aria-hidden="true">{k + 1}</span>
+                        <span className="leg-tab-text">
+                          <span className="leg-tab-route">{p.name} → {points[k + 1].name}</span>
+                          <span className="leg-tab-meta">{meta}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {legI > 0 && ordered[legI - 1] && (
+                <p className="leg-stay">You leave {ordered[legI - 1].place.name} after {stayLabel(ordered[legI - 1].stay)} there. Times and rain are for then.</p>
+              )}
               <Options
                 weatherSlot={
                   plan.status === "done" && (
@@ -749,8 +960,8 @@ export default function App() {
                 tipsSlot={
                   <TripTips
                     option={chosenOption}
-                    from={from}
-                    to={to}
+                    from={legFrom}
+                    to={legTo}
                     weather={plan.result?.weather}
                     prefs={prefs ?? DEFAULT_PREFS}
                   />
@@ -758,10 +969,10 @@ export default function App() {
                 wetMinutes={weatherKnown ? null : (o) => wetWalkMinutes(o, wxRows)}
                 plan={plan}
                 selected={selected}
-                onSelect={setSelected}
+                onSelect={selectOption}
                 priority={priority}
                 share={share}
-                onShare={onShare}
+                onShare={ordered.length ? null : onShare}
                 onStartJourney={startJourney}
                 startRef={startBtn}
               />
