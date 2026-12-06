@@ -30,6 +30,8 @@ EHAIL_MAX_ACCESS_KM = 8  # max straight-line*DETOUR for an ehail leg to/from a s
 WALK_MAX_ACCESS_KM = 2.5
 PLAN_DEADLINE_S = 20     # after this, remaining street legs use straight-line estimates
 TINY_WALK_KM = 0.03      # straight-line walks shorter than this are not routed
+STEP_FREE_WALK_CAP = 0.6
+ACCESS_HAZARD_MIN = 25
 RM_PER_MIN = {"budget": 6.0, "mix": 2.0, "fastest": 0.5}   # minutes one ringgit is worth
 # Walking is costly to the people Gomy serves, so each walking minute also counts extra
 # minutes in the score, by the walk setting (mobility users weigh it most).
@@ -395,6 +397,8 @@ NOTICE_OVER_LIMIT = "Every route needs more walking than you chose."
 NOTICE_RELAXED = "Nothing fits your settings, so these are the closest ways. Each one says what it breaks."
 NOTICE_NONE = "No route found with these choices. Allow Grab/Bolt or more walking."
 NOTICE_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short."
+NOTICE_ACCESS_UNVERIFIED = "Step-free access is not verified. Gomy avoids known steps and narrow or uneven paths where it can."
+NOTICE_ACCESS_HAZARD = "Some routes include known steps or uneven surfaces. Check before you travel."
 NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed now."
 NOTICE_BUS_LOADING = "Bus times for this area are still loading. Plan again in a minute to see buses."
 NOTICE_BUS_FAILED = "Bus times could not be loaded right now, so buses are left out."
@@ -512,7 +516,8 @@ def score(option, priority, walk="some", mobility=False, fewer_changes=False):
             + per_change * changes(option)
             + OFF_MODE_PENALTY_MIN * len(option.get("off_modes", ()))
             + BREAK_PENALTY_MIN * len(option.get("breaks", ()))
-            + option.get("weather_penalty", 0))
+            + option.get("weather_penalty", 0)
+            + option.get("access_penalty", 0))
 
 
 OFF_MODE_TEXT = {"ehail": "Uses Grab/Bolt, which you turned off",
@@ -1066,6 +1071,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     priority = prefs.get("priority", "mix")
     walk_pref = prefs.get("walk", "some")
     mobility = prefs.get("mobility", False)
+    step_free = prefs.get("step_free", False)
     fewer_changes = bool(prefs.get("fewer_changes", False))
     use_train = prefs.get("train", True)
     use_ehail = prefs.get("ehail", True)
@@ -1251,9 +1257,26 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                     round(min(1.0, cov_km / leg["km"]), 2) if leg["km"] > 0 else 0.0)
                 leg["covered_paths"] = cov_paths
                 covered[len(legs)] = leg_cover[id(leg)] = min(cov_km, leg["km"])
+                leg.update(width_class=None, surface=None, steps=None, access_source=None)
+                if step_free and not tiny and not skip:
+                    try:
+                        access = services.osm_access(leg["path"])
+                    except Exception:
+                        access = None
+                    if isinstance(access, dict):
+                        leg["width_class"] = access.get("width_class")
+                        leg["surface"] = access.get("surface")
+                        leg["steps"] = access.get("steps")
+                        leg["access_source"] = "osm"
             legs.append(leg)
+        access_penalty = (sum(ACCESS_HAZARD_MIN for leg in legs
+                              if leg["mode"] == "walk" and
+                              (leg.get("steps") is True
+                               or leg.get("surface") in ("uneven", "unpaved")
+                               or leg.get("width_class") == "narrow")) if step_free else 0)
         return {"name": _option_name(legs), **_measure(legs, covered),
                 "over_limit": False, "badges": [], "why": None, "legs": legs,
+                "access_penalty": access_penalty,
                 "_specs": specs, "_skipped": skip}
 
     options = [build(specs, skip_walk_only and specs is candidates[0]) for specs in candidates]
@@ -1271,6 +1294,8 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     limit = WALK_LIMITS[walk_pref]
     if mobility:
         limit = min(limit, MOBILITY_WALK_CAP)
+    if step_free:
+        limit = min(limit, STEP_FREE_WALK_CAP)
     walk_only_max = MOBILITY_WALK_ONLY_MAX_KM if mobility else WALK_ONLY_MAX_KM[walk_pref]
 
     def long_walk_only(op):
@@ -1314,6 +1339,13 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         op["over_limit"] = over
         op["breaks"] = _breaks(op, limit, cap, op["off_modes"]) if over else []
     options = kept
+    if step_free:
+        notices.append(NOTICE_ACCESS_UNVERIFIED)
+        if any(l["mode"] == "walk" and
+               (l.get("steps") is True or l.get("surface") in ("uneven", "unpaved")
+                or l.get("width_class") == "narrow")
+               for op in options for l in op["legs"]):
+            notices.append(NOTICE_ACCESS_HAZARD)
     if any(not l["routed"] for op in options for l in op["legs"] if l["mode"] in ("walk", "ehail")):
         notices.insert(0, NOTICE_UNROUTED)
     if not options:
@@ -1379,15 +1411,22 @@ def attach_reports(result, reports):
                 continue
             lats = [p[0] for p in path]
             lons = [p[1] for p in path]
-            legs.append((path, min(lats) - REPORT_PAD_DEG, max(lats) + REPORT_PAD_DEG,
+            legs.append((leg, path, min(lats) - REPORT_PAD_DEG, max(lats) + REPORT_PAD_DEG,
                          min(lons) - REPORT_PAD_DEG, max(lons) + REPORT_PAD_DEG))
         matched = []
         for rep in reports:
-            for path, la0, la1, lo0, lo1 in legs:
+            for leg, path, la0, la1, lo0, lo1 in legs:
                 if not (la0 <= rep["lat"] <= la1 and lo0 <= rep["lon"] <= lo1):
                     continue
                 if any(haversine_km((rep["lat"], rep["lon"]), (p[0], p[1])) <= REPORT_NEAR_KM
                        for p in path) or _near_segment(rep, path):
+                    annotations = {"narrow_path": ("width_class", "narrow"),
+                                   "uneven_surface": ("surface", "uneven"),
+                                   "no_ramp": ("steps", True)}
+                    annotation = annotations.get(rep.get("type"))
+                    if annotation:
+                        leg[annotation[0]] = annotation[1]
+                        leg["access_source"] = "report"
                     matched.append(rep)
                     break
             if len(matched) >= MAX_ROUTE_REPORTS:

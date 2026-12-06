@@ -6,16 +6,22 @@ import {
 import { DEFAULT_PREFS } from "./prefs.js";
 
 describe("report types", () => {
-  it("has the five labels", () => {
+  it("has the report labels and symbols", () => {
     expect(REPORT_TYPES.map((t) => [t.value, t.label])).toEqual([
       ["blocked", "Blocked path"],
       ["no_sidewalk", "No sidewalk"],
       ["no_shelter", "No shelter"],
       ["unsafe", "Feels unsafe"],
       ["flooded", "Flooded / pools water"],
+      ["narrow_path", "Narrow path"],
+      ["uneven_surface", "Uneven surface"],
+      ["no_ramp", "Steps / no ramp"],
     ]);
-    expect(new Set(REPORT_TYPES.map((t) => t.symbol)).size).toBe(5);
+    expect(new Set(REPORT_TYPES.map((t) => t.symbol)).size).toBe(8);
     expect(reportType("flooded").tone).toBe("water");
+    expect(["narrow_path", "uneven_surface", "no_ramp"].map((type) => [reportType(type).label, reportType(type).symbol])).toEqual([
+      ["Narrow path", "N"], ["Uneven surface", "U"], ["Steps / no ramp", "R"],
+    ]);
   });
   it("aria label", () => {
     expect(reportAria({ type: "blocked" })).toBe("Report: Blocked path");
@@ -66,7 +72,7 @@ describe("share links", () => {
       { ...DEFAULT_PREFS, extra: 1 },
       "Fastest",
     );
-    expect(Object.keys(body.preferences).sort()).toEqual(["bus", "ehail", "fewer_changes", "keep_dry", "mobility", "priority", "train", "walk"]);
+    expect(Object.keys(body.preferences).sort()).toEqual(["bus", "ehail", "fewer_changes", "keep_dry", "mobility", "priority", "step_free", "train", "walk"]);
     expect(body.origin_label).toHaveLength(120);
     expect(body).toMatchObject({ olat: 3.1, olon: 101.7, dlat: 3.2, dlon: 101.6, destination_label: "B", option_name: "Fastest" });
   });

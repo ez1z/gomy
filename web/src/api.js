@@ -14,6 +14,7 @@ export function planQuery(from, to, prefs, simulateRain = false, depart = null) 
     walk: prefs.walk,
     keep_dry: String(!!prefs.keep_dry),
     mobility: String(!!prefs.mobility),
+    step_free: String(!!prefs.step_free),
     train: String(!!prefs.train),
     bus: String(prefs.bus !== false),
     ehail: String(!!prefs.ehail),

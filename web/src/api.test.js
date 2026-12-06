@@ -14,17 +14,18 @@ describe("planQuery", () => {
     const q = new URLSearchParams(planQuery(from, to, DEFAULT_PREFS, false));
     expect(Object.fromEntries(q)).toEqual({
       olat: "3.0557071", olon: "101.7009925", dlat: "3.1573751", dlon: "101.7123797",
-      priority: "mix", walk: "some", keep_dry: "true", mobility: "false",
+      priority: "mix", walk: "some", keep_dry: "true", mobility: "false", step_free: "false",
       train: "true", bus: "true", ehail: "true", fewer_changes: "false", simulate_rain: "false",
     });
   });
   it("passes rain and prefs through", () => {
     const q = new URLSearchParams(
-      planQuery(from, to, { ...DEFAULT_PREFS, keep_dry: false, mobility: true, priority: "budget" }, true),
+      planQuery(from, to, { ...DEFAULT_PREFS, keep_dry: false, mobility: true, step_free: true, priority: "budget" }, true),
     );
     expect(q.get("simulate_rain")).toBe("true");
     expect(q.get("keep_dry")).toBe("false");
     expect(q.get("mobility")).toBe("true");
+    expect(q.get("step_free")).toBe("true");
     expect(q.get("priority")).toBe("budget");
   });
   it("adds depart only when given", () => {

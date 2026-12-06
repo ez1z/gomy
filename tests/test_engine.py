@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
 
+import pytest
+
 import engine
 from engine import (
     EHAIL_WAIT_MIN,
@@ -180,7 +182,8 @@ def test_shape_and_train_option():
     assert res["weather"] == {"raining": False, "simulated": False, "known": True,
                               "level": "ok", "summary": "Dry for your trip", "hazards": []}
     keys = {"name", "minutes", "cost", "walk_km", "covered_km", "open_km", "over_limit",
-            "badges", "why", "legs", "arrive", "hazards", "weather_penalty", "breaks"}
+            "badges", "why", "legs", "arrive", "hazards", "weather_penalty", "breaks",
+            "access_penalty"}
     for o in res["options"]:
         assert set(o) == keys
         assert o["hazards"] == [] and o["weather_penalty"] == 0.0
@@ -223,6 +226,46 @@ def test_walk_leg_cover_fields():
     assert 0.3 < leg["covered_share"] <= 1
     assert leg["covered_paths"]
     assert o["covered_km"] > 0 and o["open_km"] == round(o["walk_km"] - o["covered_km"], 2)
+
+
+def test_walk_legs_have_access_fields_by_default():
+    res, _ = run(prefs(train=False, ehail=False, walk="lots"), FakeServices())
+    leg = next(l for o in res["options"] for l in o["legs"] if l["mode"] == "walk")
+    assert {key: leg[key] for key in ("width_class", "surface", "steps", "access_source")} == {
+        "width_class": None, "surface": None, "steps": None, "access_source": None}
+
+
+def test_step_free_access_penalty_and_notices():
+    svc = FakeServices()
+    svc.osm_access = lambda path: {"width_class": None, "surface": None, "steps": True}
+    nearby = (KL_SENTRAL[0] + 0.0015, KL_SENTRAL[1])
+    res, _ = run(prefs(step_free=True, train=False, ehail=False), svc, d=nearby)
+    [walk] = res["options"]
+    leg = next(l for l in walk["legs"] if l["mode"] == "walk")
+    assert res["walk_limit_km"] == engine.STEP_FREE_WALK_CAP
+    assert leg["steps"] is True and leg["access_source"] == "osm"
+    assert walk["access_penalty"] == engine.ACCESS_HAZARD_MIN
+    assert engine.NOTICE_ACCESS_UNVERIFIED in res["notices"]
+    assert engine.NOTICE_ACCESS_HAZARD in res["notices"]
+
+
+@pytest.mark.parametrize("report_type, field, value", [
+    ("narrow_path", "width_class", "narrow"),
+    ("uneven_surface", "surface", "uneven"),
+    ("no_ramp", "steps", True),
+])
+def test_attach_reports_annotates_matching_walk_leg(report_type, field, value):
+    legs = [
+        {"mode": "walk", "path": [[3.1, 101.6], [3.1, 101.601]],
+         "width_class": None, "surface": None, "steps": None, "access_source": None},
+        {"mode": "walk", "path": [[3.2, 101.7], [3.2, 101.701]],
+         "width_class": None, "surface": None, "steps": None, "access_source": None},
+    ]
+    report = {"type": report_type, "lat": 3.2, "lon": 101.7}
+    result = {"options": [{"legs": legs}], "notices": []}
+    engine.attach_reports(result, [report])
+    assert legs[0][field] is None
+    assert legs[1][field] == value and legs[1]["access_source"] == "report"
 
 
 def test_filter_drops_over_limit():

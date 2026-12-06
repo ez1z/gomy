@@ -263,6 +263,17 @@ describe("stepRows", () => {
       { kind: "walk", action: "Walk to your destination", meta: "100 m · 2 min", cover: "", detail: null, line: null, color: null, min: 2, end: [0, 0.005], hazards: [] },
     ]);
   });
+  it("includes walkability details as plain text in walk metadata", () => {
+    const row = stepRows({ legs: [{
+      mode: "walk", km: 0.4, min: 5, steps: true, width_class: "narrow", surface: "uneven", access_source: "report",
+    }] })[0];
+    expect(row.meta).toBe("400 m · 5 min · steps · narrow path · uneven surface · (reported)");
+    expect(row.meta).not.toContain("verified");
+  });
+  it("includes unpaved surface in walk metadata", () => {
+    expect(stepRows({ legs: [{ mode: "walk", km: 0.1, min: 1, surface: "unpaved" }] })[0].meta)
+      .toBe("100 m · 1 min · unpaved surface");
+  });
   it("ehail option", () => {
     const rows = stepRows({ legs: [
       { mode: "walk", km: 0.3, min: 4, path: [[0, 0], [0, 0.003]] },

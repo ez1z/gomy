@@ -6,6 +6,7 @@ small private haversine), so engine may import or receive it freely.
 """
 import json
 import math
+import re
 import threading
 import time
 import urllib.error
@@ -23,6 +24,7 @@ HOST_INTERVALS = {
     "nominatim.openstreetmap.org": 1.1,
     "api.open-meteo.com": 0.0,
     "air-quality-api.open-meteo.com": 0.0,
+    "overpass-api.de": 1.0,
     "api.met.no": 0.0,
 }
 
@@ -90,10 +92,13 @@ _search_cache = LRUCache(500)
 _forecast_cache = LRUCache(500)
 _air_cache = LRUCache(500)
 _metno_cache = LRUCache(500)
+_osm_access_cache = LRUCache(500)
+_OSM_CACHE_MISS = object()
 
 
 def clear_caches():
-    for c in (_route_cache, _weather_cache, _search_cache, _forecast_cache, _air_cache, _metno_cache):
+    for c in (_route_cache, _weather_cache, _search_cache, _forecast_cache, _air_cache,
+              _metno_cache, _osm_access_cache):
         c.clear()
     with _locks_guard:
         _tripped.clear()
@@ -543,6 +548,100 @@ def search_places(q):
         raise SearchUnavailable(str(e)) from e
     _search_cache.set(key, result)
     return result
+
+
+# ---- OpenStreetMap walking access ----
+
+_OSM_HIGHWAYS = {"footway", "path", "pedestrian", "steps", "corridor", "living_street"}
+_OSM_UNEVEN = {"cobblestone", "sett", "gravel", "fine_gravel", "unpaved", "ground",
+              "dirt", "grass", "sand", "mud", "woodchips"}
+_OSM_UNPAVED = {"unpaved", "gravel", "ground", "dirt", "grass", "sand", "mud"}
+_OSM_PAVED = {"asphalt", "concrete", "paving_stones", "paved", "paving_stone",
+              "concrete:plates", "wood"}
+
+
+def osm_access(path):
+    """Return a small, cached accessibility summary for OSM ways near ``path``.
+
+    This is best-effort: malformed paths, service failures, and malformed responses
+    all produce ``None`` rather than disrupting trip planning.
+    """
+    try:
+        if not isinstance(path, (list, tuple)) or not path:
+            return None
+        points = []
+        for point in path:
+            if (not isinstance(point, (list, tuple)) or len(point) < 2
+                    or isinstance(point[0], bool) or isinstance(point[1], bool)
+                    or not isinstance(point[0], (int, float))
+                    or not isinstance(point[1], (int, float))
+                    or not math.isfinite(point[0]) or not math.isfinite(point[1])
+                    or not -90 <= point[0] <= 90 or not -180 <= point[1] <= 180):
+                return None
+            points.append((float(point[0]), float(point[1])))
+        south = min(p[0] for p in points) - 0.0003
+        west = min(p[1] for p in points) - 0.0003
+        north = max(p[0] for p in points) + 0.0003
+        east = max(p[1] for p in points) + 0.0003
+        bbox = (south, west, north, east)
+        key = tuple(round(v, 4) for v in bbox)
+        cached = _osm_access_cache.get(key, _OSM_CACHE_MISS)
+        if cached is not _OSM_CACHE_MISS:
+            return cached
+
+        s, w, n, e = bbox
+        query = ('[out:json];way["highway"~"^(footway|path|pedestrian|steps|corridor|'
+                 f'living_street)$"]({s},{w},{n},{e});out tags;')
+        url = "https://overpass-api.de/api/interpreter?data=" + urllib.parse.quote(query, safe="")
+        data = http_get_json(url)
+        if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
+            return None
+        ways = []
+        for element in data["elements"]:
+            if not isinstance(element, dict) or element.get("type") != "way":
+                continue
+            tags = element.get("tags")
+            if isinstance(tags, dict) and tags.get("highway") in _OSM_HIGHWAYS:
+                ways.append(tags)
+        if not ways:
+            _osm_access_cache.set(key, None)
+            return None
+
+        classes, surfaces = [], set()
+        steps = False
+        wheelchair_no = False
+        for tags in ways:
+            if tags.get("highway") == "steps" or tags.get("steps") in {"yes", "separate"}:
+                steps = True
+            if tags.get("wheelchair") == "no":
+                wheelchair_no = True
+            for name in ("width", "est_width"):
+                value = tags.get(name)
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    width = float(value)
+                elif isinstance(value, str):
+                    match = re.match(r"^\s*(\d+(?:\.\d*)?|\.\d+)", value)
+                    width = float(match.group(1)) if match else None
+                else:
+                    width = None
+                if width is not None and math.isfinite(width) and width >= 0:
+                    classes.append("narrow" if width < 1.2 else "normal" if width <= 2.0 else "wide")
+            surface = tags.get("surface")
+            if isinstance(surface, str):
+                surfaces.add(surface.lower())
+        if wheelchair_no:
+            steps = True
+        width_class = ("narrow" if "narrow" in classes else
+                       "normal" if "normal" in classes else "wide" if "wide" in classes else None)
+        surface = ("uneven" if surfaces & _OSM_UNEVEN else
+                   "unpaved" if surfaces & _OSM_UNPAVED else
+                   "paved" if surfaces & _OSM_PAVED else None)
+        result = {"width_class": width_class, "surface": surface,
+                  "steps": steps if steps else False}
+        _osm_access_cache.set(key, result)
+        return result
+    except Exception:
+        return None
 
 
 # ---- covered walkways ----

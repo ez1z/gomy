@@ -421,10 +421,17 @@ export function stepRows(option) {
       });
     } else {
       const pct = Math.round((leg.covered_share || 0) * 100);
+      const walkability = [
+        leg.steps === true && "steps",
+        leg.width_class === "narrow" && "narrow path",
+        leg.surface === "uneven" && "uneven surface",
+        leg.surface === "unpaved" && "unpaved surface",
+        leg.access_source === "report" && "(reported)",
+      ].filter(Boolean);
       rows.push({
         kind: "walk",
         action: `Walk to ${walkTarget(legs, i)}`,
-        meta: joinMeta(distance(leg.km || 0), `${Math.round(min)} min`),
+        meta: joinMeta(distance(leg.km || 0), `${Math.round(min)} min`, ...walkability),
         cover: pct > 0 ? `${pct}% covered` : "",
         detail: null,
         line: null,
