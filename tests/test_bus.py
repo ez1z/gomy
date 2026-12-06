@@ -513,3 +513,45 @@ def test_far_end_bus_is_looked_up_for_when_you_reach_the_station():
             far[tuple(a)].append((t - start) // 60)
     # starting with the hour-long bus reaches each station well over 90 minutes in
     assert far and all(max(ts) >= 90 for ts in far.values()), far
+
+
+def test_far_end_bus_looked_up_again_when_the_listed_ones_are_missed():
+    import test_engine
+    svc = test_engine.FakeServices()
+
+    def bus_rides(a, b, depart_ts, access, limit):
+        if engine.haversine_km(a, b) > 5:
+            return []
+        ride = fake_ride((a[0] + 0.002, a[1]), (b[0] + 0.001, b[1]), wait=3, ride=6, fare=1.0)
+        if engine.haversine_km(b, APU) < 0.01 and limit == engine.FEEDER_RIDES:
+            # the first lookup lists only buses that leave before the train gets in
+            return [{**ride, "board_ts": depart_ts - 600, "board_options": [depart_ts - 600]}]
+        return [{**ride, "board_ts": depart_ts + 300, "board_options": [depart_ts + 300]}]
+    svc.bus_rides = bus_rides
+    res = engine.plan(*UM_CENTRAL, *APU, test_engine.prefs(walk="lots", ehail=False), services=svc)
+    modes = [[l["mode"] for l in op["legs"]] for op in res["options"]]
+    assert any(m[-2:] == ["bus", "walk"] and "train" in m for m in modes), modes
+
+
+def test_spare_train_trip_kept_when_the_best_misses_its_bus():
+    import test_engine
+    svc = test_engine.FakeServices()
+
+    def bus_rides(a, b, depart_ts, access, limit):
+        if engine.haversine_km(a, b) > 5:
+            return []
+        good = fake_ride((a[0] + 0.002, a[1]), (b[0] + 0.001, b[1]), wait=8, ride=6, fare=1.0)
+        # the quickest-looking bus has no departure left to catch, a slower one does
+        bad = {**good, "route": "T999", "wait_min": 0, "board_options": []}
+        return [{**bad, "board_ts": depart_ts}, {**good, "board_ts": depart_ts + 60 * 15}][:limit]
+    svc.bus_rides = bus_rides
+    res = engine.plan(*UM_CENTRAL, *APU, test_engine.prefs(walk="some", ehail=False), services=svc)
+    names = [op["name"] for op in res["options"]]
+    assert any(n.startswith("Bus T789 + Train") for n in names), names
+
+
+def test_turned_off_grab_ranks_after_a_longer_walk():
+    res = feeder_plan(walk="little", ehail=False)
+    first = res["options"][0]
+    assert res["notices"] and all(l["mode"] != "ehail" for l in first["legs"]), \
+        [op["name"] for op in res["options"]]

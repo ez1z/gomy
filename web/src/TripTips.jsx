@@ -12,7 +12,7 @@ const SUGGESTED = ["What if I miss it?", "Is it safe at night?", "What should I 
 
 // A short plan with do's and don'ts for the chosen route, and a box to ask follow-ups.
 // The server uses Gemini when it can and built-in tips when it can't.
-export default function TripTips({ option, from, to, weather, prefs }) {
+export default function TripTips({ option, others = [], from, to, weather, prefs }) {
   const [tips, setTips] = useState({ status: "idle", data: null });
   const [chat, setChat] = useState([]);
   const [question, setQuestion] = useState("");
@@ -56,7 +56,8 @@ export default function TripTips({ option, from, to, weather, prefs }) {
     const history = chat.filter((c) => c.a).slice(-6).map((c) => ({ q: c.q, a: c.a }));
     setChat((c) => [...c, { q: text, a: null }]);
     try {
-      const out = await tripTips({ ...base, question: text, history });
+      const rest = others.slice(0, 6).map(slimOption).filter(Boolean);
+      const out = await tripTips({ ...base, question: text, history, others: rest });
       setChat((c) => c.map((m, i) => (i === c.length - 1 ? { ...m, a: out.answer, source: out.source } : m)));
     } catch {
       setChat((c) => c.map((m, i) => (i === c.length - 1 ? { ...m, a: "I couldn't answer that just now. Try again." } : m)));

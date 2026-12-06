@@ -294,6 +294,12 @@ export default function App() {
   const tripEnd =
     lastPlan?.status === "done" ? lastPlan.result?.options?.[legSel[legPlans.length - 1] ?? 0]?.arrive : undefined;
   const chosenOption = plan.status === "done" ? plan.result?.options?.[selected] : null;
+  // The planner's rain card follows the time picked now; the last plan only lends its length.
+  const plannerArrive = (() => {
+    const s0 = Date.parse(best?.legs?.[0]?.start ?? ""), e0 = Date.parse(tripEnd ?? "");
+    if (!Number.isFinite(s0) || !Number.isFinite(e0) || e0 <= s0) return undefined;
+    return `${klLocalIso(new Date(Date.parse(departIso) + (e0 - s0)))}:00+08:00`;
+  })();
   const weatherKnown = plan.status === "done" && plan.result?.weather?.known;
 
   // Hourly rain where this part of the trip starts, fetched by this device (works even when the server can't).
@@ -488,7 +494,7 @@ export default function App() {
             stops={ordered.map((st) => st.place)}
             picking={picking}
             onPick={onPick}
-            option={plan.result?.options?.[selected] ?? null}
+            option={stage === "home" ? null : plan.result?.options?.[selected] ?? null}
             userPos={userPos}
             reportPin={view === "report" ? reportPin : null}
             onReportPin={setReportPin}
@@ -537,7 +543,7 @@ export default function App() {
             ) : (
               <>
                 <h1 className="map-brand">
-                  <span className="map-brand-dot" aria-hidden="true" />
+                  <img className="map-brand-logo" src="/logo-128.png" alt="" width="28" height="28" />
                   <span className="map-brand-name">Gomy</span>
                 </h1>
                 {prefs && (
@@ -705,6 +711,7 @@ export default function App() {
                 <>
                   <PlaceField
                     label="Stop"
+                    canSave={false}
                     question="Where do you want to stop on the way?"
                     value={stopDraft.place}
                     onChange={(p) => setPlace("stop", p)}
@@ -741,8 +748,11 @@ export default function App() {
               {step === "from" && (
                 <>
                   <div className="planner-intro">
+                    <img className="planner-intro-logo" src="/logo-128.png" alt="" width="56" height="56" />
+                    <div>
                     <p className="planner-intro-title">Get around on foot, by bus, train or Grab</p>
                     <p className="planner-intro-sub">Three quick questions. We mix walking, trains, buses and rides, keep you under cover when rain is coming, and show the price.</p>
+                    </div>
                   </div>
                   <PlaceField
                     label="From"
@@ -751,6 +761,7 @@ export default function App() {
                     onChange={(p) => setPlace("from", p)}
                     picking={picking === "from"}
                     onTogglePicking={() => togglePicking("from")}
+                    avoid={to}
                     showLocation
                     autoFocus
                     externalMessage={pickMsg.field === "from" ? pickMsg.text : ""}
@@ -797,6 +808,7 @@ export default function App() {
                     onChange={(p) => setPlace("to", p)}
                     picking={picking === "to"}
                     onTogglePicking={() => togglePicking("to")}
+                    avoid={from}
                     autoFocus
                     externalMessage={pickMsg.field === "to" ? pickMsg.text : ""}
                   />
@@ -865,8 +877,8 @@ export default function App() {
 
                   <RainCard
                     rows={wxRows}
-                    depart={best?.legs?.[0]?.start ?? departIso}
-                    arrive={tripEnd}
+                    depart={departIso}
+                    arrive={plannerArrive}
                     simulated={rain}
                     compact
                     onLeaveAt={leaveAt}
@@ -964,6 +976,7 @@ export default function App() {
                 tipsSlot={
                   <TripTips
                     option={chosenOption}
+                    others={(plan.status === "done" ? plan.result?.options ?? [] : []).filter((o) => o !== chosenOption)}
                     from={legFrom}
                     to={legTo}
                     weather={plan.result?.weather}

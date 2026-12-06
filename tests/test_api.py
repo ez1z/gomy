@@ -224,3 +224,12 @@ def test_plan_anywhere_in_malaysia_within_a_city(client, monkeypatch):
     # Bangkok is outside
     r = client.get("/api/plan", params={"olat": 13.75, "olon": 100.50, "dlat": 13.76, "dlon": 100.51})
     assert r.status_code == 422
+
+
+def test_icons_and_manifest_are_served(client):
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/manifest+json")
+    assert r.json()["icons"]
+    for path in ("/favicon.ico", "/apple-touch-icon.png", "/og-image.png", "/logo-128.png"):
+        assert client.get(path).status_code == 200
+    assert 'og:image' in client.get("/").text
