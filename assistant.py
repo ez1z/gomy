@@ -32,7 +32,7 @@ MAX_SUMMARY_CHARS = 320
 MAX_ANSWER_CHARS = 700
 CACHE_SIZE = 200
 
-_state = {"down_until": 0.0, "last_error": None, "last_ok": None, "model": 0, "no_thinking": False}
+_state = {"down_until": 0.0, "last_error": None, "last_ok": None, "model": 0, "simple": 0}
 _hits = {}
 _lock = threading.Lock()
 _cache = OrderedDict()
@@ -285,36 +285,54 @@ def _post(model, body):
         return json.loads(resp.read().decode("utf-8"))
 
 
+# Each step drops a setting some models refuse with a 400: the thinking budget, then the
+# response schema, then JSON mode. The JSON shape is also spelled out in the prompt.
+SIMPLER_STEPS = 3
+
+
+def _config(schema):
+    config = {"temperature": 0.4, "maxOutputTokens": 700}
+    level = _state["simple"]
+    if level < 3:
+        config["responseMimeType"] = "application/json"
+    if level < 2:
+        config["responseSchema"] = schema
+    if level < 1:
+        config["thinkingConfig"] = {"thinkingBudget": 0}
+    return config
+
+
+def _shape(schema):
+    fields = {k: ("list of strings" if v.get("type") == "ARRAY" else "string")
+              for k, v in schema.get("properties", {}).items()}
+    return "Reply with only a JSON object with these keys: " + ", ".join(f"{k} ({t})" for k, t in fields.items()) + "."
+
+
+def _parse(text):
+    start, end = text.find("{"), text.rfind("}")
+    return json.loads(text[start:end + 1] if start >= 0 and end > start else text)
+
+
 def _call_gemini(prompt, schema):
-    config = {
-        "temperature": 0.4,
-        "maxOutputTokens": 700,
-        "responseMimeType": "application/json",
-        "responseSchema": schema,
-    }
     data = None
-    for _ in range(len(MODELS) + 1):
+    model = _model()
+    for _ in range(len(MODELS) + SIMPLER_STEPS + 1):
         model = _model()
-        if not _state["no_thinking"]:
-            config["thinkingConfig"] = {"thinkingBudget": 0}
-        else:
-            config.pop("thinkingConfig", None)
         body = {
             "systemInstruction": {"parts": [{"text": SYSTEM}]},
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": config,
+            "contents": [{"role": "user", "parts": [{"text": prompt + "\n\n" + _shape(schema)}]}],
+            "generationConfig": _config(schema),
         }
         try:
             data = _post(model, body)
             break
         except urllib.error.HTTPError as e:
-            message = _google_message(e)
-            _note_error(f"HTTP {e.code}: {message}", model)
+            _note_error(f"HTTP {e.code}: {_google_message(e)}", model)
             if e.code == 404 and _state["model"] < len(MODELS) - 1:
                 _state["model"] += 1  # model retired or unknown: try the next one
                 continue
-            if e.code == 400 and "thinking" in message.lower() and not _state["no_thinking"]:
-                _state["no_thinking"] = True  # this model won't take a thinking budget
+            if e.code == 400 and _state["simple"] < SIMPLER_STEPS:
+                _state["simple"] += 1  # a setting this model refuses: send a simpler request
                 continue
             if e.code in (429, 500, 502, 503, 504):
                 _state["down_until"] = time.time() + AI_COOLDOWN_S
@@ -325,9 +343,10 @@ def _call_gemini(prompt, schema):
     if data is None:
         return None
     try:
-        text = data["candidates"][0]["content"]["parts"][0]["text"]
-        out = json.loads(text)
-    except (KeyError, IndexError, TypeError, ValueError):
+        parts = data["candidates"][0]["content"]["parts"]
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
+        out = _parse(text)
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         reason = ""
         try:
             reason = data["candidates"][0].get("finishReason", "")
@@ -343,7 +362,12 @@ def _google_message(err):
     """Google's own error text (status and message), never the request or the key."""
     try:
         info = json.loads(err.read().decode("utf-8", "replace")).get("error", {})
-        return f"{info.get('status', '')} {info.get('message', '')}".strip()[:200] or err.reason
+        extra = []
+        for d in info.get("details") or []:
+            for v in (d.get("fieldViolations") or []) if isinstance(d, dict) else []:
+                extra.append(f"{v.get('field', '')}: {v.get('description', '')}".strip(": "))
+        text = f"{info.get('status', '')} {info.get('message', '')} {'; '.join(extra)}".strip()
+        return text[:200] or err.reason
     except Exception:
         return str(getattr(err, "reason", ""))[:200]
 
@@ -362,6 +386,7 @@ def ai_status():
     return {
         "enabled": ai_enabled(),
         "model": _model(),
+        "simpler_request_step": _state["simple"],
         "cooling_down": now < _state["down_until"],
         "last_ok_ago_s": round(now - _state["last_ok"]) if _state["last_ok"] else None,
         "last_error": None if not err else {"model": err["model"], "error": err["error"], "ago_s": round(now - err["at"])},
