@@ -29,6 +29,7 @@ HOST_INTERVALS = {
 }
 
 ROUTE_TIMEOUT_S = 5
+OSM_TIMEOUT_S = 5
 WEATHER_TIMEOUT_S = 4
 SEARCH_TIMEOUT_S = 12
 BREAKER_SECONDS = 60
@@ -590,10 +591,10 @@ def osm_access(path):
             return cached
 
         s, w, n, e = bbox
-        query = ('[out:json];way["highway"~"^(footway|path|pedestrian|steps|corridor|'
+        query = ('[out:json][timeout:5];way["highway"~"^(footway|path|pedestrian|steps|corridor|'
                  f'living_street)$"]({s},{w},{n},{e});out tags;')
         url = "https://overpass-api.de/api/interpreter?data=" + urllib.parse.quote(query, safe="")
-        data = http_get_json(url)
+        data = http_get_json(url, timeout=OSM_TIMEOUT_S)
         if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
             return None
         ways = []
