@@ -30,7 +30,7 @@ def no_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assistant._cache.clear()
     assistant._hits.clear()
-    assistant._state.update(down_until=0.0, last_error=None, last_ok=None, model=0, no_thinking=False)
+    assistant._state.update(down_until=0.0, last_error=None, last_ok=None, model=0, simple=0)
 
 
 def body(option, **extra):
@@ -202,6 +202,29 @@ def test_retired_model_moves_to_the_next(monkeypatch):
     seen.clear()
     assistant.advise(body(GRAB, question="Bring?"))
     assert len(seen) == 1 and assistant.MODELS[1] in seen[0]  # remembers the working model
+
+
+def test_simpler_request_after_400(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    bodies = []
+
+    def fake(req, timeout):
+        sent = json.loads(req.data)
+        bodies.append(sent["generationConfig"])
+        if "responseSchema" in sent["generationConfig"]:
+            raise _http_error(req, 400, "INVALID_ARGUMENT", "Request contains an invalid argument.")
+        return gemini_reply({"answer": "Fine."})
+
+    monkeypatch.setattr(assistant.urllib.request, "urlopen", fake)
+    assert assistant.advise(body(GRAB, question="Rain?"))["source"] == "ai"
+    assert "thinkingConfig" not in bodies[1] and "responseSchema" not in bodies[2]
+    assert bodies[2]["responseMimeType"] == "application/json"
+    assert assistant.ai_status()["simpler_request_step"] == 2
+
+
+def test_reads_json_wrapped_in_a_code_fence():
+    assert assistant._parse('```json\n{"answer": "Hi"}\n```') == {"answer": "Hi"}
+    assert assistant._parse('Sure! {"answer": "Hi"}') == {"answer": "Hi"}
 
 
 def test_drops_thinking_budget_when_refused(monkeypatch):
