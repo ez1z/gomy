@@ -34,7 +34,7 @@ app = FastAPI(title="Gomy", lifespan=lifespan)
 @app.get("/api/health")
 def health():
     return {"status": "ok", "weather": dict(services.WEATHER_SOURCE), "bus_feeds": bus.status(),
-            "ai": assistant.ai_enabled()}
+            "ai": assistant.ai_enabled(), "ai_status": assistant.ai_status()}
 
 
 # Peninsular Malaysia, Sabah and Sarawak. Trips stay within one city or town.
