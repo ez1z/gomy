@@ -66,13 +66,20 @@ export async function fetchHourly(lat, lon, signal) {
 export const LEVELS = ["dry", "light", "rain", "storm"];
 
 // One hour's rain level.
+// The weather code and amount come from one model run and the chance from many, so when
+// the chance is known a drizzle code or a trace of rain at a low chance is still dry.
+export const RAIN_SUPPORT_PCT = 30;
+
 export function rainLevel(row) {
   if (!row) return "unknown";
+  const known = typeof row.prob === "number";
   const prob = row.prob ?? 0;
   const precip = row.precip ?? 0;
-  if (row.code !== null && row.code >= 95) return "storm";
-  if (precip >= 0.5 || prob >= 60) return "rain";
-  if (precip >= 0.1 || prob >= 30) return "light";
+  const backed = !known || prob >= RAIN_SUPPORT_PCT;
+  if (row.code != null && row.code >= 95 && backed) return "storm";
+  if (prob >= 60 || (backed && precip >= 0.5)) return "rain";
+  if (backed && (prob >= RAIN_SUPPORT_PCT || precip >= 0.1)) return "light";
+  if (precip >= 1) return "light";
   return "dry";
 }
 
@@ -139,7 +146,7 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
   if (!isWet(trip.level)) {
     const later = windowRain(rows, arrive, arrive + 2 * 3600);
     if (trip.level === "light") {
-      return { level: "light", title: `Showers possible (${trip.prob}%)`, tip: "Take an umbrella. Routes with covered walkways keep you drier.", betterDepart: null };
+      return { level: "light", title: trip.prob >= RAIN_SUPPORT_PCT ? `Showers possible (${trip.prob}%)` : "A light shower is possible", tip: "Take an umbrella. Routes with covered walkways keep you drier.", betterDepart: null };
     }
     if (isWet(later.level) && later.peak) {
       return { level: "dry", title: "Dry for your trip", tip: `Rain likely from ${hourLabel(later.peak.t)}. You'll arrive before it starts.`, betterDepart: null };
@@ -193,6 +200,6 @@ export function chipRain(rows, ts) {
   const level = rainLevel(r);
   if (level === "dry") return { level, text: "Dry" };
   if (level === "storm") return { level, text: `Storm ${r.prob ?? ""}%`.trim() };
-  if (level === "light") return { level, text: `Showers ${r.prob ?? 0}%` };
+  if (level === "light") return { level, text: (r.prob ?? 0) >= RAIN_SUPPORT_PCT ? `Showers ${r.prob}%` : "Light shower" };
   return { level, text: `Rain ${r.prob ?? 0}%` };
 }

@@ -18,6 +18,9 @@ function labelNode(text) {
 
 // One map. Layers kept in refs: route (selected option), pins (start/end), reports
 // (active problem markers, fetched for the visible bounds) and the draggable report pin.
+// Room for the floating top bar so pins and route ends are not hidden under it.
+const FIT_PAD = { paddingTopLeft: [40, 84], paddingBottomRight: [40, 40] };
+
 export default function MapView({
   from, to, stops = [], picking, onPick, option, userPos,
   reportPin, onReportPin, onViewChange, onSelectReport, reportsVersion,
@@ -218,7 +221,7 @@ export default function MapView({
         .addTo(layer);
       if (from && to) pts.push([st.lat, st.lon]);
     });
-    if (pts.length >= 2) fit(map, L.latLngBounds(pts), { padding: [48, 48], maxZoom: 15 });
+    if (pts.length >= 2) fit(map, L.latLngBounds(pts), { ...FIT_PAD, maxZoom: 15 });
     else if (pts.length === 1) {
       fitRef.current = null;
       map.setView(pts[0], Math.max(map.getZoom(), 14));
@@ -271,7 +274,7 @@ export default function MapView({
       }
     }
     [...glow, ...casings, ...lines].forEach((l) => l.addTo(layer));
-    if (pts.length > 1) fit(map, L.latLngBounds(pts), { padding: [48, 48], maxZoom: 16 });
+    if (pts.length > 1) fit(map, L.latLngBounds(pts), { ...FIT_PAD, maxZoom: 16 });
   }, [option]);
 
   return <div ref={elRef} className="live-map map-region" id="map" role="region" aria-label="Map" />;

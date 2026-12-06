@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Literal
 
 import json
+import mimetypes
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -27,6 +28,8 @@ async def lifespan(app):
         bus.start_background_load()  # bus timetables load in the background
     yield
 
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title="Gomy", lifespan=lifespan)
 
@@ -281,6 +284,7 @@ class AssistBody(BaseModel):
     preferences: dict = Field(default_factory=dict)
     question: str = Field("", max_length=300)
     history: list = Field(default_factory=list, max_length=6)
+    others: list = Field(default_factory=list, max_length=6)
 
 
 ASSIST_MAX_BYTES = 30000
