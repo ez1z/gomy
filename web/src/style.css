@@ -583,7 +583,7 @@ img, svg { display: block; }
 }
 .panel-scroll::-webkit-scrollbar { display: none; }
 .panel-head { margin-bottom: 14px; }
-.results-head { margin-bottom: 12px; }
+.results-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .placeholder { margin: 0; color: var(--secondary); font-size: 14px; }
 
 @media (min-width: 800px) {

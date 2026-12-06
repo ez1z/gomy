@@ -536,18 +536,6 @@ export default function App() {
           <div className="map-topbar" hidden={stage === "journey"}>
             {stage === "results" && from && to ? (
               <>
-                <button
-                  type="button"
-                  className="map-back-btn"
-                  aria-label="Back to planner"
-                  onClick={() => {
-                    pendingFocus.current = findBtn.current;
-                    setStep("when");
-                    setStage("home");
-                  }}
-                >
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-                </button>
                 <div className="map-trip-pill">
                   <span className="map-trip-pill-dot" aria-hidden="true" />
                   <span className="map-trip-pill-text">
@@ -954,6 +942,18 @@ export default function App() {
 
             <div hidden={view !== "plan" || stage !== "results"}>
               <div className="results-head">
+                <button
+                  type="button"
+                  className="map-back-btn"
+                  aria-label="Back to planner"
+                  onClick={() => {
+                    pendingFocus.current = findBtn.current;
+                    setStep("when");
+                    setStage("home");
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+                </button>
                 <h2 className="panel-title" tabIndex={-1} ref={resultsHeading}>Route options</h2>
               </div>
               {legCount > 1 && (
