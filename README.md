@@ -116,7 +116,7 @@ curl -X POST -H "X-Admin-Token: $GOMY_ADMIN_TOKEN" https://YOUR-HOST/api/reports
 
 - Run each demo trip once so its routes are cached.
 - Restarting the server clears the cache.
-- Seed the demo report with `python tools/seed_demo.py` (from the repo root; respects `GOMY_DB`). It adds one "no shelter" report near Bukit Bintang station for the KL Sentral to Bukit Bintang trip, and skips itself if it already exists.
+- Seed the demo reports with `python tools/seed_demo.py` (from the repo root; respects `GOMY_DB`). It adds a "no shelter" report and an accessibility ("narrow footpath") report near Bukit Bintang station for the KL Sentral to Bukit Bintang trip, and skips each report if it already exists.
 - Keep a screen recording in case the Wi-Fi fails.
 
 ## Known limits

@@ -322,6 +322,10 @@ def test_stop_codes_are_dropped():
     assert bus.stop_display_name("PJ475 Masjid Jamek") == "Masjid Jamek"
     assert bus.stop_display_name("KL Sentral") == "KL Sentral"
     assert bus.stop_display_name("MRT Cochrane") == "MRT Cochrane"
+    assert bus.stop_display_name("(m) KL1107 Dewan Tunku Canselor UM") == "Dewan Tunku Canselor UM"
+    assert bus.stop_display_name("(M) Taman Tun") == "Taman Tun"
+    assert bus.stop_display_name("(m)KL1107 Dewan Tunku Canselor UM") == "Dewan Tunku Canselor UM"
+    assert bus.stop_display_name("Kompleks (MRT) Sentral") == "Kompleks (MRT) Sentral"
 
 
 def test_area_state(monkeypatch):
@@ -345,11 +349,13 @@ def test_bus_notices():
         res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(),
                           services=svc)
         assert notice in res["notices"]
+        assert res["bus_loading"] is (state == "loading")  # the app asks again while loading
     svc = BusServices([])
     svc.bus_area_state = lambda pts: "ready"
     res = engine.plan(*test_engine.KL_SENTRAL, *test_engine.PAVILION, test_engine.prefs(bus=False),
                       services=svc)
     assert engine.NOTICE_BUS_LOADING not in res["notices"]
+    assert res["bus_loading"] is False
 
 
 def test_missed_bus_takes_the_next_one():

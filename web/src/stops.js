@@ -60,3 +60,22 @@ export function departAfter(arriveIso, stayMin) {
 export function stayLabel(min) {
   return STAY_CHOICES.find((c) => c.min === min)?.label ?? `${min} min`;
 }
+
+// Rough minutes for one part of a trip before its routes come back: about 20 km/h door to
+// door on the straight-line distance, plus 10 minutes to get going.
+export function guessLegMin(a, b) {
+  return Math.round(10 + (distanceM(at(a), at(b)) / 1000) * 3);
+}
+
+// Whole trip length in minutes, start to end: each part's known length (or a guess while its
+// routes load) plus the stay at every stop. legMin[k] is null for a part not planned yet.
+export function tripMinutes(points, stays, legMin = []) {
+  if (points.length < 2) return null;
+  let min = 0;
+  for (let k = 0; k < points.length - 1; k++) {
+    const known = legMin[k];
+    min += Number.isFinite(known) && known > 0 ? known : guessLegMin(points[k], points[k + 1]);
+    if (k < points.length - 2) min += stays[k] ?? 0;
+  }
+  return min;
+}

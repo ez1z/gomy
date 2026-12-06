@@ -229,18 +229,27 @@ def test_osm_access_aggregates_tags_and_caches(monkeypatch):
         {"type": "way", "tags": {"highway": "path", "surface": "gravel"}},
         {"type": "way", "tags": {"highway": "path", "wheelchair": "no"}},
     ]}
-    monkeypatch.setattr(services, "http_get_json",
-                        lambda url, timeout=12: calls.append(url) or payload)
+
+    def fake(url, timeout=None):
+        calls.append((url, timeout))
+        return payload
+
+    monkeypatch.setattr(services, "http_get_json", fake)
     path = [[3.1, 101.7], [3.101, 101.701]]
     expected = {"width_class": "narrow", "surface": "uneven", "steps": True}
     assert services.osm_access(path) == expected
     assert services.osm_access(path) == expected
     assert len(calls) == 1
-    assert calls[0].startswith("https://overpass-api.de/api/interpreter?data=")
+    url, timeout = calls[0]
+    assert url.startswith("https://overpass-api.de/api/interpreter?data=")
+    query = services.urllib.parse.unquote(url.split("data=", 1)[1])
+    assert query.startswith('[out:json][timeout:5];way["highway"~"^(footway|path|pedestrian|steps|corridor|')
+    assert timeout == services.OSM_TIMEOUT_S == 5
 
 
 def test_osm_access_failure_returns_none(monkeypatch):
-    def fail(url, timeout=12):
+    def fail(url, timeout=None):
+        assert timeout == services.OSM_TIMEOUT_S == 5
         raise OSError("offline")
 
     monkeypatch.setattr(services, "http_get_json", fail)
