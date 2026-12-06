@@ -125,6 +125,15 @@ def test_score_counts_changes():
     assert score(two, "mix") == 20 + engine.TRANSFER_PENALTY_MIN
 
 
+def test_fewer_changes_puts_a_direct_ride_ahead():
+    direct = {**opt(30, [0, 0]), "legs": [{"mode": "bus"}]}
+    change = {**opt(22, [0, 0]), "legs": [{"mode": "bus"}, {"mode": "train", "segments": [1]}]}
+    assert score(change, "mix") < score(direct, "mix")
+    assert score(direct, "mix", fewer_changes=True) < score(change, "mix", fewer_changes=True)
+    assert score(change, "mix", fewer_changes=True) == 22 + (
+        engine.TRANSFER_PENALTY_MIN + engine.FEWER_CHANGES_PENALTY_MIN)
+
+
 def test_badges_and_ties():
     a, b = opt(10, [5, 5], 1.0), opt(10, [8, 8], 0.2)
     _badges([a, b])

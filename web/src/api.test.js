@@ -15,7 +15,7 @@ describe("planQuery", () => {
     expect(Object.fromEntries(q)).toEqual({
       olat: "3.0557071", olon: "101.7009925", dlat: "3.1573751", dlon: "101.7123797",
       priority: "mix", walk: "some", keep_dry: "true", mobility: "false",
-      train: "true", bus: "true", ehail: "true", simulate_rain: "false",
+      train: "true", bus: "true", ehail: "true", fewer_changes: "false", simulate_rain: "false",
     });
   });
   it("passes rain and prefs through", () => {
