@@ -15,7 +15,13 @@ from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 
 KL = timezone(timedelta(hours=8))
-MODEL = os.environ.get("GOMY_AI_MODEL", "gemini-2.5-flash")
+# Google retires Flash models for new keys over time, so a 404 moves on to the next name.
+MODELS = [m for m in dict.fromkeys([
+    os.environ.get("GOMY_AI_MODEL", "").strip(),
+    "gemini-3.5-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+]) if m]
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 AI_TIMEOUT_S = 12.0
 AI_PER_IP_PER_HOUR = 40
@@ -26,7 +32,7 @@ MAX_SUMMARY_CHARS = 320
 MAX_ANSWER_CHARS = 700
 CACHE_SIZE = 200
 
-_state = {"down_until": 0.0, "last_error": None, "last_ok": None}
+_state = {"down_until": 0.0, "last_error": None, "last_ok": None, "model": 0, "no_thinking": False}
 _hits = {}
 _lock = threading.Lock()
 _cache = OrderedDict()
@@ -264,34 +270,59 @@ def _allow(ip):
         return True
 
 
-def _call_gemini(prompt, schema):
-    body = {
-        "systemInstruction": {"parts": [{"text": SYSTEM}]},
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.4,
-            "maxOutputTokens": 700,
-            "responseMimeType": "application/json",
-            "responseSchema": schema,
-            "thinkingConfig": {"thinkingBudget": 0},
-        },
-    }
+def _model():
+    return MODELS[min(_state["model"], len(MODELS) - 1)]
+
+
+def _post(model, body):
     req = urllib.request.Request(
-        GEMINI_URL.format(model=MODEL),
+        GEMINI_URL.format(model=model),
         data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "x-goog-api-key": _key()},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=AI_TIMEOUT_S) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        if e.code in (429, 500, 502, 503, 504):
-            _state["down_until"] = time.time() + AI_COOLDOWN_S
-        _note_error(f"HTTP {e.code}: {_google_message(e)}")
-        return None
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
-        _note_error(f"{type(e).__name__}: {e}")
+    with urllib.request.urlopen(req, timeout=AI_TIMEOUT_S) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def _call_gemini(prompt, schema):
+    config = {
+        "temperature": 0.4,
+        "maxOutputTokens": 700,
+        "responseMimeType": "application/json",
+        "responseSchema": schema,
+    }
+    data = None
+    for _ in range(len(MODELS) + 1):
+        model = _model()
+        if not _state["no_thinking"]:
+            config["thinkingConfig"] = {"thinkingBudget": 0}
+        else:
+            config.pop("thinkingConfig", None)
+        body = {
+            "systemInstruction": {"parts": [{"text": SYSTEM}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": config,
+        }
+        try:
+            data = _post(model, body)
+            break
+        except urllib.error.HTTPError as e:
+            message = _google_message(e)
+            _note_error(f"HTTP {e.code}: {message}", model)
+            if e.code == 404 and _state["model"] < len(MODELS) - 1:
+                _state["model"] += 1  # model retired or unknown: try the next one
+                continue
+            if e.code == 400 and "thinking" in message.lower() and not _state["no_thinking"]:
+                _state["no_thinking"] = True  # this model won't take a thinking budget
+                continue
+            if e.code in (429, 500, 502, 503, 504):
+                _state["down_until"] = time.time() + AI_COOLDOWN_S
+            return None
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            _note_error(f"{type(e).__name__}: {e}", model)
+            return None
+    if data is None:
         return None
     try:
         text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -302,7 +333,7 @@ def _call_gemini(prompt, schema):
             reason = data["candidates"][0].get("finishReason", "")
         except (KeyError, IndexError, TypeError, AttributeError):
             reason = str((data or {}).get("promptFeedback", ""))[:120] if isinstance(data, dict) else ""
-        _note_error(f"Unreadable answer {reason}".strip())
+        _note_error(f"Unreadable answer {reason}".strip(), model)
         return None
     _state["last_ok"] = time.time()
     return out
@@ -317,11 +348,11 @@ def _google_message(err):
         return str(getattr(err, "reason", ""))[:200]
 
 
-def _note_error(text):
+def _note_error(text, model):
     key = _key()
     if key:
         text = text.replace(key, "[key]")
-    _state["last_error"] = {"at": time.time(), "model": MODEL, "error": text[:240]}
+    _state["last_error"] = {"at": time.time(), "model": model, "error": text[:240]}
 
 
 def ai_status():
@@ -330,7 +361,7 @@ def ai_status():
     err = _state["last_error"]
     return {
         "enabled": ai_enabled(),
-        "model": MODEL,
+        "model": _model(),
         "cooling_down": now < _state["down_until"],
         "last_ok_ago_s": round(now - _state["last_ok"]) if _state["last_ok"] else None,
         "last_error": None if not err else {"model": err["model"], "error": err["error"], "ago_s": round(now - err["at"])},

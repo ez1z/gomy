@@ -30,7 +30,7 @@ def no_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assistant._cache.clear()
     assistant._hits.clear()
-    assistant._state.update(down_until=0.0, last_error=None, last_ok=None)
+    assistant._state.update(down_until=0.0, last_error=None, last_ok=None, model=0, no_thinking=False)
 
 
 def body(option, **extra):
@@ -165,7 +165,7 @@ def test_status_shows_googles_error_without_the_key(monkeypatch):
     monkeypatch.setattr(assistant.urllib.request, "urlopen", missing)
     assert assistant.advise(body(GRAB))["source"] == "tips"
     status = assistant.ai_status()
-    assert status["enabled"] and status["model"] == assistant.MODEL
+    assert status["enabled"] and status["model"] == assistant.MODELS[-1]
     err = status["last_error"]["error"]
     assert err.startswith("HTTP 404: NOT_FOUND") and secret not in err and "[key]" in err
     assert not status["cooling_down"]
@@ -178,3 +178,43 @@ def test_status_records_success(monkeypatch):
     assert assistant.advise(body(GRAB, question="Rain?"))["source"] == "ai"
     status = assistant.ai_status()
     assert status["last_ok_ago_s"] == 0 and status["last_error"] is None
+
+
+def _http_error(req, code, status, message):
+    import io
+    payload = json.dumps({"error": {"status": status, "message": message}}).encode()
+    return assistant.urllib.error.HTTPError(req.full_url, code, status, {}, io.BytesIO(payload))
+
+
+def test_retired_model_moves_to_the_next(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    seen = []
+
+    def fake(req, timeout):
+        seen.append(req.full_url)
+        if assistant.MODELS[0] in req.full_url:
+            raise _http_error(req, 404, "NOT_FOUND", "model is no longer available")
+        return gemini_reply({"answer": "Bring an umbrella."})
+
+    monkeypatch.setattr(assistant.urllib.request, "urlopen", fake)
+    assert assistant.advise(body(GRAB, question="Rain?"))["source"] == "ai"
+    assert assistant.MODELS[1] in seen[-1] and assistant.ai_status()["model"] == assistant.MODELS[1]
+    seen.clear()
+    assistant.advise(body(GRAB, question="Bring?"))
+    assert len(seen) == 1 and assistant.MODELS[1] in seen[0]  # remembers the working model
+
+
+def test_drops_thinking_budget_when_refused(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    bodies = []
+
+    def fake(req, timeout):
+        sent = json.loads(req.data)
+        bodies.append(sent)
+        if "thinkingConfig" in sent["generationConfig"]:
+            raise _http_error(req, 400, "INVALID_ARGUMENT", "Thinking budget is not supported")
+        return gemini_reply({"answer": "Fine."})
+
+    monkeypatch.setattr(assistant.urllib.request, "urlopen", fake)
+    assert assistant.advise(body(GRAB, question="Rain?"))["source"] == "ai"
+    assert len(bodies) == 2 and "thinkingConfig" not in bodies[1]["generationConfig"]
