@@ -289,6 +289,10 @@ export default function App() {
     return `${local}:00+08:00`;
   })();
   const best = legPlans[0]?.status === "done" ? legPlans[0].result?.options?.[0] : null;
+  // With stops, the trip ends when the last part arrives, not the first.
+  const lastPlan = legPlans[legPlans.length - 1];
+  const tripEnd =
+    lastPlan?.status === "done" ? lastPlan.result?.options?.[legSel[legPlans.length - 1] ?? 0]?.arrive : undefined;
   const chosenOption = plan.status === "done" ? plan.result?.options?.[selected] : null;
   const weatherKnown = plan.status === "done" && plan.result?.weather?.known;
 
@@ -862,7 +866,7 @@ export default function App() {
                   <RainCard
                     rows={wxRows}
                     depart={best?.legs?.[0]?.start ?? departIso}
-                    arrive={best?.arrive}
+                    arrive={tripEnd}
                     simulated={rain}
                     compact
                     onLeaveAt={leaveAt}
