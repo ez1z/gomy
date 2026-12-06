@@ -30,7 +30,7 @@ def no_key(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assistant._cache.clear()
     assistant._hits.clear()
-    assistant._state["down_until"] = 0.0
+    assistant._state.update(down_until=0.0, last_error=None, last_ok=None)
 
 
 def body(option, **extra):
@@ -150,3 +150,31 @@ def test_rule_answers_for_the_suggested_questions():
     assert "15 to 30 minutes" in ask(BUS_TRAIN, "What if I miss it?")
     assert "plate" in ask(GRAB, "Is it safe at night?")
     assert ask(GRAB, "Tell me a joke").startswith("Here is the route: Grab or Bolt ride")
+
+
+def test_status_shows_googles_error_without_the_key(monkeypatch):
+    import io
+    secret = "AIza-secret-123"
+    monkeypatch.setenv("GEMINI_API_KEY", secret)
+    payload = json.dumps({"error": {"status": "NOT_FOUND",
+                                    "message": f"models/x is not found (key {secret})"}}).encode()
+
+    def missing(req, timeout):
+        raise assistant.urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(payload))
+
+    monkeypatch.setattr(assistant.urllib.request, "urlopen", missing)
+    assert assistant.advise(body(GRAB))["source"] == "tips"
+    status = assistant.ai_status()
+    assert status["enabled"] and status["model"] == assistant.MODEL
+    err = status["last_error"]["error"]
+    assert err.startswith("HTTP 404: NOT_FOUND") and secret not in err and "[key]" in err
+    assert not status["cooling_down"]
+
+
+def test_status_records_success(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    monkeypatch.setattr(assistant.urllib.request, "urlopen",
+                        lambda req, timeout: gemini_reply({"answer": "Bring an umbrella."}))
+    assert assistant.advise(body(GRAB, question="Rain?"))["source"] == "ai"
+    status = assistant.ai_status()
+    assert status["last_ok_ago_s"] == 0 and status["last_error"] is None

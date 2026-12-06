@@ -26,7 +26,7 @@ MAX_SUMMARY_CHARS = 320
 MAX_ANSWER_CHARS = 700
 CACHE_SIZE = 200
 
-_state = {"down_until": 0.0}
+_state = {"down_until": 0.0, "last_error": None, "last_ok": None}
 _hits = {}
 _lock = threading.Lock()
 _cache = OrderedDict()
@@ -288,14 +288,53 @@ def _call_gemini(prompt, schema):
     except urllib.error.HTTPError as e:
         if e.code in (429, 500, 502, 503, 504):
             _state["down_until"] = time.time() + AI_COOLDOWN_S
+        _note_error(f"HTTP {e.code}: {_google_message(e)}")
         return None
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        _note_error(f"{type(e).__name__}: {e}")
         return None
     try:
         text = data["candidates"][0]["content"]["parts"][0]["text"]
-        return json.loads(text)
+        out = json.loads(text)
     except (KeyError, IndexError, TypeError, ValueError):
+        reason = ""
+        try:
+            reason = data["candidates"][0].get("finishReason", "")
+        except (KeyError, IndexError, TypeError, AttributeError):
+            reason = str((data or {}).get("promptFeedback", ""))[:120] if isinstance(data, dict) else ""
+        _note_error(f"Unreadable answer {reason}".strip())
         return None
+    _state["last_ok"] = time.time()
+    return out
+
+
+def _google_message(err):
+    """Google's own error text (status and message), never the request or the key."""
+    try:
+        info = json.loads(err.read().decode("utf-8", "replace")).get("error", {})
+        return f"{info.get('status', '')} {info.get('message', '')}".strip()[:200] or err.reason
+    except Exception:
+        return str(getattr(err, "reason", ""))[:200]
+
+
+def _note_error(text):
+    key = _key()
+    if key:
+        text = text.replace(key, "[key]")
+    _state["last_error"] = {"at": time.time(), "model": MODEL, "error": text[:240]}
+
+
+def ai_status():
+    """What /api/health shows about the AI: on or off, the model, and the last failure."""
+    now = time.time()
+    err = _state["last_error"]
+    return {
+        "enabled": ai_enabled(),
+        "model": MODEL,
+        "cooling_down": now < _state["down_until"],
+        "last_ok_ago_s": round(now - _state["last_ok"]) if _state["last_ok"] else None,
+        "last_error": None if not err else {"model": err["model"], "error": err["error"], "ago_s": round(now - err["at"])},
+    }
 
 
 def _clean_list(items, limit=MAX_TIPS):
