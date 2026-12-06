@@ -416,11 +416,10 @@ img, svg { display: block; }
   box-shadow: 0 4px 10px rgba(19,33,60,0.08);
   backdrop-filter: blur(6px);
 }
-.map-brand-dot {
-  width: 8px; height: 8px;
-  background: var(--teal);
-  border-radius: 50%;
-  box-shadow: 0 0 0 3px rgba(11,110,97,0.12);
+.map-brand-logo {
+  width: 28px; height: 28px;
+  margin: -4px 0 -4px -4px;
+  display: block;
 }
 .map-brand-name {
   font-size: 17px;
@@ -2037,11 +2036,22 @@ img, svg { display: block; }
     border-radius: 16px;
     background: linear-gradient(135deg, #0B6E61, #13213C);
     color: #fff;
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+  }
+  .planner-intro-logo {
+    flex: none;
+    width: 56px; height: 56px;
+    padding: 4px;
+    border-radius: 14px;
+    background: #fff;
   }
   .planner-intro-title { font-size: 18px; font-weight: 800; line-height: 1.3; }
   .planner-intro-sub { margin-top: 6px; font-size: 13px; line-height: 1.6; opacity: 0.85; }
 }
 .save-home { margin-top: 4px; align-self: flex-start; }
+.save-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .js-walk.js-covered { background: #D6ECE7; background-image: repeating-linear-gradient(90deg, #0B6E61 0px, #0B6E61 4px, transparent 4px, transparent 8px); background-size: 100% 3px; background-position: center; background-repeat: repeat-x; }
 .js-walk.js-covered .js-label { color: #0B6E61; background: rgba(214,236,231,0.9); }
 .swatch-walk.swatch-covered { background: #D6ECE7; border-color: #9CCFC3; background-image: repeating-linear-gradient(90deg, #0B6E61 0 3px, transparent 3px 6px); background-size: 100% 2px; background-position: center; background-repeat: repeat-x; }

@@ -104,6 +104,12 @@ def test_hazard_texts_match_spec_examples():
     ({"precip": 7.6}, {"downpour": "warning", "rain": "watch"}),
     ({"code": 82}, {"downpour": "warning", "rain": "watch"}),
     ({"code": 95}, {"storm": "warning", "rain": "watch"}),
+    # a drizzle code or a trace of rain at a low chance is not rain
+    ({"code": 51, "precip": 0.1, "prob": 13}, {}),
+    ({"code": 61, "precip": 0.4, "prob": 20}, {}),
+    ({"code": 95, "prob": 10}, {}),
+    ({"code": 61, "precip": 0.4, "prob": 40}, {"rain": "watch"}),
+    ({"precip": 9, "prob": 10}, {"downpour": "warning"}),
     ({"feels": 34.9, "is_day": 1}, {}),
     ({"feels": 35, "is_day": 1}, {"heat": "watch"}),
     ({"feels": 40, "is_day": 1}, {"heat": "warning"}),

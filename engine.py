@@ -30,6 +30,8 @@ EHAIL_MAX_ACCESS_KM = 8  # max straight-line*DETOUR for an ehail leg to/from a s
 WALK_MAX_ACCESS_KM = 2.5
 PLAN_DEADLINE_S = 20     # after this, remaining street legs use straight-line estimates
 TINY_WALK_KM = 0.03      # straight-line walks shorter than this are not routed
+STEP_FREE_WALK_CAP = 0.6
+ACCESS_HAZARD_MIN = 25
 RM_PER_MIN = {"budget": 6.0, "mix": 2.0, "fastest": 0.5}   # minutes one ringgit is worth
 # Walking is costly to the people Gomy serves, so each walking minute also counts extra
 # minutes in the score, by the walk setting (mobility users weigh it most).
@@ -57,6 +59,9 @@ FEEDER_WALK_OK_MIN = 15   # a walk to a feeder bus up to this long is never call
 RELAX_WHEN_NOTHING_FITS = True  # score cost of using a mode the user turned off
 TRAIN_STATIONS_EACH_END = 4
 MAX_TRAIN_OPTIONS = 5
+FEEDER_RIDES = 2          # feeder buses tried at each end of a train trip
+SPECS_PER_PATTERN = 2     # spare train trips kept per way of reaching the stations
+MAX_TRAIN_SPECS = 8       # train trips built and checked before ranking
 ACCESS_ROUTED_SLACK = 1.35  # a routed walk may run this much past the cap before it is dropped
 # A Grab/Bolt + train trip is only offered when it saves real money over Grab/Bolt alone.
 HYBRID_MAX_COST_SHARE = 0.75
@@ -87,6 +92,7 @@ HAZE_PENALTY_MIN_PER_KM = {"watch": 5, "warning": 12}   # x walk km (cover does 
 # Thresholds per forecast hour.
 RAIN_PROB_PCT = 50
 RAIN_MM = 0.3
+RAIN_SUPPORT_PCT = 35   # a wet weather code or a trace of rain counts only with this chance
 DOWNPOUR_MM = 7.6
 RAIN_CODES = set(range(51, 68)) | {80, 81, 82} | set(range(95, 100))
 DOWNPOUR_CODES = {65, 67, 82}
@@ -395,6 +401,8 @@ NOTICE_OVER_LIMIT = "Every route needs more walking than you chose."
 NOTICE_RELAXED = "Nothing fits your settings, so these are the closest ways. Each one says what it breaks."
 NOTICE_NONE = "No route found with these choices. Allow Grab/Bolt or more walking."
 NOTICE_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short."
+NOTICE_ACCESS_UNVERIFIED = "Step-free access is not verified. Gomy avoids known steps and narrow or uneven paths where it can."
+NOTICE_ACCESS_HAZARD = "Some routes include known steps or uneven surfaces. Check before you travel."
 NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed now."
 NOTICE_BUS_LOADING = "Bus times for this area are still loading. Plan again in a minute to see buses."
 NOTICE_BUS_FAILED = "Bus times could not be loaded right now, so buses are left out."
@@ -512,7 +520,8 @@ def score(option, priority, walk="some", mobility=False, fewer_changes=False):
             + per_change * changes(option)
             + OFF_MODE_PENALTY_MIN * len(option.get("off_modes", ()))
             + BREAK_PENALTY_MIN * len(option.get("breaks", ()))
-            + option.get("weather_penalty", 0))
+            + option.get("weather_penalty", 0)
+            + option.get("access_penalty", 0))
 
 
 OFF_MODE_TEXT = {"ehail": "Uses Grab/Bolt, which you turned off",
@@ -777,12 +786,15 @@ def _hour_hazards(f, a):
     out = {}
     if f:
         code, mm, prob = f.get("code"), f.get("precip"), f.get("prob")
-        if code in STORM_CODES:
+        # the weather code and amount come from one model run and the chance from many,
+        # so a drizzle code at a 13% chance is not called rain
+        backed = prob is None or prob >= RAIN_SUPPORT_PCT
+        if code in STORM_CODES and backed:
             out["storm"] = ("warning", None)
-        if (mm is not None and mm >= DOWNPOUR_MM) or code in DOWNPOUR_CODES:
+        if (mm is not None and mm >= DOWNPOUR_MM) or (code in DOWNPOUR_CODES and backed):
             out["downpour"] = ("warning", mm)
-        if ((prob is not None and prob >= RAIN_PROB_PCT) or (mm is not None and mm >= RAIN_MM)
-                or code in RAIN_CODES):
+        if ((prob is not None and prob >= RAIN_PROB_PCT)
+                or (backed and ((mm is not None and mm >= RAIN_MM) or code in RAIN_CODES))):
             out["rain"] = ("watch", mm)
         for kind, key, th in (("heat", "feels", HEAT_C), ("uv", "uv", UV_INDEX),
                               ("wind", "gust", GUST_KMH)):
@@ -1066,6 +1078,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     priority = prefs.get("priority", "mix")
     walk_pref = prefs.get("walk", "some")
     mobility = prefs.get("mobility", False)
+    step_free = prefs.get("step_free", False)
     fewer_changes = bool(prefs.get("fewer_changes", False))
     use_train = prefs.get("train", True)
     use_ehail = prefs.get("ehail", True)
@@ -1111,6 +1124,12 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         except Exception:
             bus_state = None
 
+    def rides_between_any(a, b, at_ts):
+        try:
+            return bus_fn(a, b, at_ts, RELAX_BUS_ACCESS_KM, MAX_BUS_OPTIONS) or []
+        except Exception:
+            return []
+
     def rank(specs):
         return score({**est(specs), "legs": [{"mode": s[0]} for s in specs]},
                      priority, walk_pref, mobility, fewer_changes)
@@ -1138,8 +1157,10 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
 
             def feeder_bus(a, b, at_ts, key):
                 if key not in bus_cache:
-                    found = rides_between(a, b, at_ts, 1)
-                    bus_cache[key] = found[0] if found else None
+                    found = rides_between(a, b, at_ts, FEEDER_RIDES)
+                    for r in found:
+                        r["_query"] = (a, b)  # to look again if the bus is missed
+                    bus_cache[key] = found
                 return bus_cache[key]
 
             def access(st, end, at_ts):
@@ -1155,11 +1176,10 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 if with_bus and st["est_km"] <= EHAIL_MAX_ACCESS_KM and (
                         not walkable or st["est_km"] > FEEDER_BUS_OVER_KM):
                     if end == "o":
-                        ride = feeder_bus(o, pt, depart_ts, ("o", st["stop_id"]))
+                        found = feeder_bus(o, pt, depart_ts, ("o", st["stop_id"]))
                     else:
-                        ride = feeder_bus(pt, d, at_ts, ("d", st["stop_id"], at_ts // 600))
-                    if ride is not None:
-                        ways.append(("bus", ride))
+                        found = feeder_bus(pt, d, at_ts, ("d", st["stop_id"], at_ts // 600))
+                    ways += [("bus", ride) for ride in found]
                 return ways
 
             rr_cache, best = {}, {}
@@ -1195,11 +1215,19 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                             specs = head + [("train", rr, os_, ds)] + tail
                             pat = (wa if isinstance(wa, str) else "bus",
                                    wb if isinstance(wb, str) else "bus")
+                            # the best per pattern and set of buses, so a spare with other
+                            # buses is at hand when the best one misses its bus
+                            buses = tuple(x[1]["route"] for x in specs if x[0] == "bus")
+                            by_bus = best.setdefault(pat, {})
                             sc = rank(specs)
-                            if pat not in best or sc < best[pat][0]:
-                                best[pat] = (sc, specs)
-            train_specs = sorted(best.values(), key=lambda x: x[0])[:MAX_TRAIN_OPTIONS]
-            candidates += [specs for _, specs in train_specs]
+                            if buses not in by_bus or sc < by_bus[buses][0]:
+                                by_bus[buses] = (sc, len(by_bus), specs)
+            per_pat = [sorted(v.values(), key=lambda x: x[:2])[:SPECS_PER_PATTERN]
+                       for v in best.values()]
+            firsts = sorted((v[0] for v in per_pat), key=lambda x: x[:2])[:MAX_TRAIN_OPTIONS]
+            spares = sorted((x for v in per_pat for x in v[1:]), key=lambda x: x[:2])
+            train_specs = (firsts + spares)[:MAX_TRAIN_SPECS]
+            candidates += [specs for _, _, specs in train_specs]
         if with_bus:
             for ride in rides_between(o, d, depart_ts, MAX_BUS_OPTIONS):
                 candidates.append([("walk", o, tuple(ride["from"])), ("bus", ride),
@@ -1238,6 +1266,15 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                 at_stop = depart_ts + 60 * sum(l["min"] for l in legs)
                 times = s[1].get("board_options") or [s[1]["board_ts"]]
                 board = next((t for t in times if t >= at_stop), None)
+                if board is None and s[1].get("_query") and legs:
+                    # the listed buses were looked up for an earlier arrival: ask again
+                    # for the same bus from the same stop
+                    leave = depart_ts + 60 * sum(l["min"] for l in legs[:-1])
+                    again = next((r for r in rides_between_any(*s[1]["_query"], leave)
+                                  if r["route"] == s[1]["route"] and r["from"] == s[1]["from"]), None)
+                    if again is not None:
+                        board = next((t for t in again.get("board_options") or [again["board_ts"]]
+                                      if t >= at_stop), None)
                 if board is None or (board - at_stop) / 60 > BUS_MAX_WAIT_MIN:
                     return None  # every listed bus is missed or too far off
                 legs.append(_bus_leg(s[1], (board - at_stop) / 60, board))
@@ -1251,9 +1288,26 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                     round(min(1.0, cov_km / leg["km"]), 2) if leg["km"] > 0 else 0.0)
                 leg["covered_paths"] = cov_paths
                 covered[len(legs)] = leg_cover[id(leg)] = min(cov_km, leg["km"])
+                leg.update(width_class=None, surface=None, steps=None, access_source=None)
+                if step_free and not tiny and not skip:
+                    try:
+                        access = services.osm_access(leg["path"])
+                    except Exception:
+                        access = None
+                    if isinstance(access, dict):
+                        leg["width_class"] = access.get("width_class")
+                        leg["surface"] = access.get("surface")
+                        leg["steps"] = access.get("steps")
+                        leg["access_source"] = "osm"
             legs.append(leg)
+        access_penalty = (sum(ACCESS_HAZARD_MIN for leg in legs
+                              if leg["mode"] == "walk" and
+                              (leg.get("steps") is True
+                               or leg.get("surface") in ("uneven", "unpaved")
+                               or leg.get("width_class") == "narrow")) if step_free else 0)
         return {"name": _option_name(legs), **_measure(legs, covered),
                 "over_limit": False, "badges": [], "why": None, "legs": legs,
+                "access_penalty": access_penalty,
                 "_specs": specs, "_skipped": skip}
 
     options = [build(specs, skip_walk_only and specs is candidates[0]) for specs in candidates]
@@ -1271,6 +1325,8 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     limit = WALK_LIMITS[walk_pref]
     if mobility:
         limit = min(limit, MOBILITY_WALK_CAP)
+    if step_free:
+        limit = min(limit, STEP_FREE_WALK_CAP)
     walk_only_max = MOBILITY_WALK_ONLY_MAX_KM if mobility else WALK_ONLY_MAX_KM[walk_pref]
 
     def long_walk_only(op):
@@ -1314,11 +1370,18 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         op["over_limit"] = over
         op["breaks"] = _breaks(op, limit, cap, op["off_modes"]) if over else []
     options = kept
+    if step_free:
+        notices.append(NOTICE_ACCESS_UNVERIFIED)
+        if any(l["mode"] == "walk" and
+               (l.get("steps") is True or l.get("surface") in ("uneven", "unpaved")
+                or l.get("width_class") == "narrow")
+               for op in options for l in op["legs"]):
+            notices.append(NOTICE_ACCESS_HAZARD)
     if any(not l["routed"] for op in options for l in op["legs"] if l["mode"] in ("walk", "ehail")):
         notices.insert(0, NOTICE_UNROUTED)
     if not options:
         notices.append(NOTICE_NONE)
-    if mobility:
+    if mobility and not step_free:
         notices.append(NOTICE_MOBILITY)
     if bus_state == "loading":
         notices.append(NOTICE_BUS_LOADING)
@@ -1336,7 +1399,9 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     # an option that is slower, dearer and walks more than another is never shown
     options = drop_dominated(options)
     options = _drop_pointless_hybrids(options)
-    options.sort(key=lambda op: score(op, priority, walk_pref, mobility, fewer_changes))
+    # a way you turned off comes after every way that only walks further than you like
+    options.sort(key=lambda op: (bool(op.get("off_modes")),
+                                 score(op, priority, walk_pref, mobility, fewer_changes)))
     for op in options:
         op.pop("_specs", None)
         op.pop("_skipped", None)
@@ -1379,15 +1444,22 @@ def attach_reports(result, reports):
                 continue
             lats = [p[0] for p in path]
             lons = [p[1] for p in path]
-            legs.append((path, min(lats) - REPORT_PAD_DEG, max(lats) + REPORT_PAD_DEG,
+            legs.append((leg, path, min(lats) - REPORT_PAD_DEG, max(lats) + REPORT_PAD_DEG,
                          min(lons) - REPORT_PAD_DEG, max(lons) + REPORT_PAD_DEG))
         matched = []
         for rep in reports:
-            for path, la0, la1, lo0, lo1 in legs:
+            for leg, path, la0, la1, lo0, lo1 in legs:
                 if not (la0 <= rep["lat"] <= la1 and lo0 <= rep["lon"] <= lo1):
                     continue
                 if any(haversine_km((rep["lat"], rep["lon"]), (p[0], p[1])) <= REPORT_NEAR_KM
                        for p in path) or _near_segment(rep, path):
+                    annotations = {"narrow_path": ("width_class", "narrow"),
+                                   "uneven_surface": ("surface", "uneven"),
+                                   "no_ramp": ("steps", True)}
+                    annotation = annotations.get(rep.get("type"))
+                    if annotation:
+                        leg[annotation[0]] = annotation[1]
+                        leg["access_source"] = "report"
                     matched.append(rep)
                     break
             if len(matched) >= MAX_ROUTE_REPORTS:

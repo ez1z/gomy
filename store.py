@@ -14,7 +14,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-REPORT_TYPES = ("blocked", "no_sidewalk", "no_shelter", "unsafe", "flooded")
+REPORT_TYPES = ("blocked", "no_sidewalk", "no_shelter", "unsafe", "flooded",
+                "narrow_path", "uneven_surface", "no_ramp")
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 DEVICE_LIMIT_PER_HOUR = 5
 IP_LIMIT_PER_HOUR = 20

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Literal
 
 import json
+import mimetypes
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -27,6 +28,8 @@ async def lifespan(app):
         bus.start_background_load()  # bus timetables load in the background
     yield
 
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 app = FastAPI(title="Gomy", lifespan=lifespan)
 
@@ -55,6 +58,7 @@ def plan(
     walk: Literal["little", "some", "lots"] = "some",
     keep_dry: bool = True,
     mobility: bool = False,
+    step_free: bool = False,
     train: bool = True,
     ehail: bool = True,
     bus: bool = True,
@@ -75,7 +79,7 @@ def plan(
         if depart > now + DEPART_MAX_AHEAD:
             raise HTTPException(422, "Pick a time within the next 3 days.")
     prefs = {"priority": priority, "walk": walk, "keep_dry": keep_dry,
-             "mobility": mobility, "train": train, "ehail": ehail, "bus": bus,
+             "mobility": mobility, "step_free": step_free, "train": train, "ehail": ehail, "bus": bus,
              "fewer_changes": fewer_changes, "simulate_rain": simulate_rain, "now": now, "depart": depart}
     result = engine.plan(olat, olon, dlat, dlon, prefs)
     paths = engine.walk_paths(result)
@@ -237,6 +241,7 @@ class TripPrefs(BaseModel):
     walk: Literal["little", "some", "lots"] = "some"
     keep_dry: bool = True
     mobility: bool = False
+    step_free: bool = False
     train: bool = True
     ehail: bool = True
     bus: bool = True
@@ -281,6 +286,7 @@ class AssistBody(BaseModel):
     preferences: dict = Field(default_factory=dict)
     question: str = Field("", max_length=300)
     history: list = Field(default_factory=list, max_length=6)
+    others: list = Field(default_factory=list, max_length=6)
 
 
 ASSIST_MAX_BYTES = 30000

@@ -9,7 +9,12 @@ describe("rainLevel", () => {
   it("grades by chance, amount and storm code", () => {
     expect(rainLevel({ prob: 10, precip: 0, code: 1 })).toBe("dry");
     expect(rainLevel({ prob: 35, precip: 0, code: 1 })).toBe("light");
-    expect(rainLevel({ prob: 20, precip: 0.8, code: 61 })).toBe("rain");
+    expect(rainLevel({ prob: 40, precip: 0.8, code: 61 })).toBe("rain");
+    expect(rainLevel({ prob: 20, precip: 0.8, code: 61 })).toBe("dry");
+    expect(rainLevel({ prob: 13, precip: 0.1, code: 51 })).toBe("dry");
+    expect(rainLevel({ prob: 10, precip: 2, code: 63 })).toBe("light");
+    expect(rainLevel({ prob: null, precip: 0.2, code: 51 })).toBe("light");
+    expect(rainLevel({ prob: 10, precip: 0, code: 95 })).toBe("dry");
     expect(rainLevel({ prob: 80, precip: 2, code: 95 })).toBe("storm");
     expect(rainLevel(null)).toBe("unknown");
   });

@@ -44,6 +44,16 @@ export const STEPS = [
     ],
   },
   {
+    key: "step_free",
+    kicker: "Accessibility",
+    title: "Do you need step-free access? (OKU)",
+    note: "We avoid known steps and narrow or uneven paths. Accessibility data is incomplete, so check before you travel.",
+    choices: [
+      { value: false, label: "No", sub: "Normal walking", icon: "walk2" },
+      { value: true, label: "Yes, step-free", sub: "Avoid known steps and narrow paths", icon: "access" },
+    ],
+  },
+  {
     key: "fewer_changes",
     kicker: "Changes",
     title: "How do you feel about changing between train, bus and rides?",

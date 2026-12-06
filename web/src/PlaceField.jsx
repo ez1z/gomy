@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { searchPlaces } from "./api.js";
 import { inServiceArea, MSG_OUTSIDE } from "./geo.js";
 import { suggestPlaces } from "./places.js";
-import { isSavedPlace, loadSaved, setSaved } from "./saved.js";
+import { isSavedPlace, loadSaved, samePlace, setSaved } from "./saved.js";
 
 const MSG_NONE = "No place found. Try another name or pick it on the map.";
 
@@ -24,7 +24,9 @@ const SEARCH = (
 
 // A place picker for one step: type to see local matches at once, search the whole
 // Klang Valley with the button (or Enter), use your location, or tap the map.
-export default function PlaceField({ label, question, value, onChange, picking, onTogglePicking, showLocation, externalMessage, autoFocus }) {
+// `avoid` is the place at the other end of the trip: a saved place that matches it is not
+// offered, so From and To can't be set to the same place by one tap.
+export default function PlaceField({ label, question, value, onChange, picking, onTogglePicking, showLocation, externalMessage, autoFocus, avoid, canSave = true }) {
   const id = useId();
   const inputRef = useRef(null);
   const [text, setText] = useState(value?.name ?? "");
@@ -165,16 +167,18 @@ export default function PlaceField({ label, question, value, onChange, picking, 
             {state === "locating" ? "Finding you…" : "My location"}
           </button>
         )}
-        {saved.home && (
+        {saved.home && !samePlace(saved.home, avoid) && (
           <button type="button" className="quick-btn" onClick={() => choose(saved.home)}>
             {HOME}
             Home
           </button>
         )}
-        <button type="button" className="quick-btn" onClick={() => choose(saved.campus)}>
-          {CAMPUS}
-          {saved.campus.name}
-        </button>
+        {saved.campus && !samePlace(saved.campus, avoid) && (
+          <button type="button" className="quick-btn" onClick={() => choose(saved.campus)}>
+            {CAMPUS}
+            Campus
+          </button>
+        )}
         <button type="button" className={`quick-btn${picking ? " is-on" : ""}`} aria-pressed={picking} onClick={onTogglePicking}>
           {PIN}
           {picking ? "Tap the map…" : "Pick on map"}
@@ -187,17 +191,22 @@ export default function PlaceField({ label, question, value, onChange, picking, 
         {picking && <p className="hint">Tap anywhere on the map to set this place.</p>}
         {savedMsg && <p className="hint">{savedMsg}</p>}
       </div>
-      {value && !isSavedPlace(saved, value) && (
-        <button
-          type="button"
-          className="link-btn save-home"
-          onClick={() => {
-            setSavedPlaces(setSaved("home", value));
-            setSavedMsg(`Saved ${value.name} as Home on this device.`);
-          }}
-        >
-          {saved.home ? "Make this my Home" : "Save as Home"}
-        </button>
+      {canSave && value && !isSavedPlace(saved, value) && (
+        <div className="save-row">
+          {[["home", "Home"], ["campus", "Campus"]].map(([key, word]) => (
+            <button
+              key={key}
+              type="button"
+              className="link-btn save-home"
+              onClick={() => {
+                setSavedPlaces(setSaved(key, value));
+                setSavedMsg(`Saved ${value.name} as your ${word} on this device. Only you see it.`);
+              }}
+            >
+              {saved[key] ? `Make this my ${word}` : `Save as ${word}`}
+            </button>
+          ))}
+        </div>
       )}
 
       {(local.length > 0 || (showLocal && state !== "searching")) && (

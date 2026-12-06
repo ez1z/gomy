@@ -22,6 +22,11 @@ def _post(client, data=None, files=None):
     return client.post("/api/reports", data={**FORM, **(data or {})}, files=files)
 
 
+def test_create_accessibility_report(client):
+    r = _post(client, {"type": "narrow_path"})
+    assert r.status_code == 201 and r.json()["type"] == "narrow_path"
+
+
 def test_create_without_photo(client):
     r = _post(client, {"note": "  tree down  "})
     assert r.status_code == 201
@@ -179,7 +184,7 @@ def test_trip_preferences_strict_and_ip_limit(client):
     assert client.post("/api/trips", json=bad).status_code == 422
     assert client.post("/api/trips", json={**TRIP, "preferences": {"priority": "x"}}).status_code == 422
     full = {"priority": "budget", "walk": "lots", "keep_dry": False, "mobility": True,
-            "train": False, "ehail": False, "bus": False, "fewer_changes": True}
+            "step_free": True, "train": False, "ehail": False, "bus": False, "fewer_changes": True}
     tid = client.post("/api/trips", json={**TRIP, "preferences": full}).json()["id"]
     assert client.get(f"/api/trips/{tid}").json()["preferences"] == full
     for _ in range(29):

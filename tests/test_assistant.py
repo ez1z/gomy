@@ -241,3 +241,20 @@ def test_drops_thinking_budget_when_refused(monkeypatch):
     monkeypatch.setattr(assistant.urllib.request, "urlopen", fake)
     assert assistant.advise(body(GRAB, question="Rain?"))["source"] == "ai"
     assert len(bodies) == 2 and "thinkingConfig" not in bodies[1]["generationConfig"]
+
+
+def test_answer_prompt_lists_the_other_ways(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    seen = []
+
+    def fake(req, timeout):
+        seen.append(json.loads(req.data))
+        return gemini_reply({"answer": "The bus and train is cheaper."})
+
+    monkeypatch.setattr(assistant.urllib.request, "urlopen", fake)
+    out = assistant.advise(body(GRAB, question="Is there a cheaper way?", others=[BUS_TRAIN, "junk"]))
+    assert out["source"] == "ai"
+    prompt = seen[0]["contents"][0]["parts"][0]["text"]
+    assert "Other ways Gomy found" in prompt and "Bus T789 from DEWAN TUNKU CANSELOR UM" in prompt
+    assert "Never suggest a route" in seen[0]["systemInstruction"]["parts"][0]["text"]
+

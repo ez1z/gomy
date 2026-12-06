@@ -12,15 +12,25 @@ beforeEach(() => {
 });
 
 describe("saved places", () => {
-  it("defaults to campus and no home", () => {
-    expect(loadSaved()).toEqual(DEFAULT_SAVED);
-    expect(DEFAULT_SAVED.campus.name).toBe("My campus (UM)");
+  it("starts with no home and no campus", () => {
+    expect(loadSaved()).toEqual({ home: null, campus: null });
+    expect(DEFAULT_SAVED.campus).toBe(null);
   });
-  it("saves and loads home under the versioned key", () => {
+  it("saves home and campus under the versioned key", () => {
     setSaved("home", { name: "Bangsar South", lat: 3.11, lon: 101.67 });
+    setSaved("campus", { name: "APU", lat: 3.0553, lon: 101.7004 });
     expect(JSON.parse(localStorage.getItem(SAVED_KEY)).home).toEqual({ name: "Home", lat: 3.11, lon: 101.67 });
-    expect(loadSaved().home).toEqual({ name: "Home", lat: 3.11, lon: 101.67 });
-    expect(loadSaved().campus).toEqual(DEFAULT_SAVED.campus);
+    expect(loadSaved()).toEqual({
+      home: { name: "Home", lat: 3.11, lon: 101.67 },
+      campus: { name: "Campus", lat: 3.0553, lon: 101.7004 },
+    });
+  });
+  it("keeps home from the old store but drops the campus everyone was given", () => {
+    localStorage.setItem("gomy.places.v1", JSON.stringify({
+      home: { name: "Home", lat: 3.11, lon: 101.67 },
+      campus: { name: "My campus (UM)", lat: 3.1257602, lon: 101.6558796 },
+    }));
+    expect(loadSaved()).toEqual({ home: { name: "Home", lat: 3.11, lon: 101.67 }, campus: null });
   });
   it("falls back on corrupt or partial data", () => {
     localStorage.setItem(SAVED_KEY, "{not json");
@@ -30,7 +40,8 @@ describe("saved places", () => {
     expect(sanitizeSaved({ home: { lat: 3.2, lon: 101.6, name: "x" } }).home).toEqual({ name: "Home", lat: 3.2, lon: 101.6 });
   });
   it("knows when a place is already saved", () => {
-    expect(isSavedPlace(DEFAULT_SAVED, { lat: DEFAULT_SAVED.campus.lat, lon: DEFAULT_SAVED.campus.lon })).toBe(true);
-    expect(isSavedPlace(DEFAULT_SAVED, { lat: 3, lon: 101 })).toBe(false);
+    const saved = setSaved("campus", { lat: 3.0553, lon: 101.7004 });
+    expect(isSavedPlace(saved, { lat: 3.0553, lon: 101.7004 })).toBe(true);
+    expect(isSavedPlace(saved, { lat: 3, lon: 101 })).toBe(false);
   });
 });
