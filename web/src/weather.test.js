@@ -68,6 +68,13 @@ describe("rainAdvice", () => {
     expect(a.betterDepart).toBeLessThan(H0 + 2 * 3600);
     expect(a.tip).toMatch(/^Leave at /);
   });
+  it("says showers possible, not rain likely, at a middling chance", () => {
+    const r = [0, 0, 43, 43].map((p, i) => ({ t: H0 + i * 3600, prob: p, precip: p ? 0.8 : 0, code: p ? 61 : 1 }));
+    expect(rainAdvice(r, H0, H0 + 1800, H0).tip).toMatch(/^Showers possible from 6pm/);
+    const a = rainAdvice(r, H0 + 2 * 3600, H0 + 2 * 3600 + 1200, H0);
+    expect(a.level).toBe("rain");
+    expect(a.title).toBe("Showers possible as you leave (43%)");
+  });
   it("falls back to route advice when no dry slot is near", () => {
     const r = rows([90, 90, 90, 90, 90, 90, 90, 90, 90]);
     const a = rainAdvice(r, H0 + 3600, H0 + 4800, H0 + 3600);

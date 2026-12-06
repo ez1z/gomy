@@ -69,6 +69,9 @@ export const LEVELS = ["dry", "light", "rain", "storm"];
 // The weather code and amount come from one model run and the chance from many, so when
 // the chance is known a drizzle code or a trace of rain at a low chance is still dry.
 export const RAIN_SUPPORT_PCT = 30;
+// "Rain likely" only from this chance; below it a wet hour reads "showers possible".
+export const RAIN_LIKELY_PCT = 60;
+const rainWord = (prob) => (prob >= RAIN_LIKELY_PCT ? "Rain likely" : "Showers possible");
 
 export function rainLevel(row) {
   if (!row) return "unknown";
@@ -149,7 +152,7 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
       return { level: "light", title: trip.prob >= RAIN_SUPPORT_PCT ? `Showers possible (${trip.prob}%)` : "A light shower is possible", tip: "Take an umbrella. Routes with covered walkways keep you drier.", betterDepart: null };
     }
     if (isWet(later.level) && later.peak) {
-      return { level: "dry", title: "Dry for your trip", tip: `Rain likely from ${hourLabel(later.peak.t)}. You'll arrive before it starts.`, betterDepart: null };
+      return { level: "dry", title: "Dry for your trip", tip: `${rainWord(later.prob)} from ${hourLabel(later.peak.t)}. You'll arrive before it starts.`, betterDepart: null };
     }
     return { level: "dry", title: "Dry for your trip", tip: "No rain expected while you travel.", betterDepart: null };
   }
@@ -161,11 +164,11 @@ export function rainAdvice(rows, depart, arrive, now = Date.now() / 1000) {
     .filter((t) => !isWet(windowRain(rows, t, t + length).level) && windowRain(rows, t, t + length).level !== "unknown")
     .sort((a, b) => Math.abs(a - depart) - Math.abs(b - depart));
   const better = ok[0] ?? null;
-  const word = trip.level === "storm" ? "Thunderstorm" : "Rain";
+  const word = trip.level === "storm" ? "Thunderstorm likely" : rainWord(trip.prob);
   const tip = better
     ? `${better < depart ? "Leave" : "Wait and leave"} at ${hourLabel(better)} ${better < depart ? "to beat it" : "to miss it"}, or pick a route with less open walking.`
     : "Pick a route with covered walkways or a Grab/Bolt leg to stay dry.";
-  return { level: trip.level, title: `${word} likely ${at} (${trip.prob}%)`, tip, betterDepart: better };
+  return { level: trip.level, title: `${word} ${at} (${trip.prob}%)`, tip, betterDepart: better };
 }
 
 // Minutes of wet overlap for a time interval [s, e).

@@ -37,3 +37,20 @@ describe("stops", () => {
     expect(stayLabel(45)).toBe("45 min");
   });
 });
+
+describe("tripMinutes", () => {
+  const a = { lat: 3.12, lon: 101.65 }, b = { lat: 3.14, lon: 101.69 }, c = { lat: 3.05, lon: 101.7 };
+  it("guesses every part while routes load and adds the stays", async () => {
+    const { tripMinutes, guessLegMin } = await import("./stops.js");
+    expect(tripMinutes([a, b, c], [60], [])).toBe(guessLegMin(a, b) + 60 + guessLegMin(b, c));
+  });
+  it("uses a part's real length once its routes are back", async () => {
+    const { tripMinutes, guessLegMin } = await import("./stops.js");
+    expect(tripMinutes([a, b, c], [30], [25, null])).toBe(25 + 30 + guessLegMin(b, c));
+    expect(tripMinutes([a, c], [], [40])).toBe(40);
+  });
+  it("has no length without both ends", async () => {
+    const { tripMinutes } = await import("./stops.js");
+    expect(tripMinutes([a], [], [])).toBeNull();
+  });
+});

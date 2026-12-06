@@ -113,11 +113,13 @@ def _rows(zf, name):
     return csv.DictReader(io.TextIOWrapper(zf.open(member), encoding="utf-8-sig", newline=""))
 
 
-_STOP_CODE = re.compile(r"^[A-Z]{1,4}\d{2,6}[A-Z]?\s+(?=\S)")
+# A short marker in brackets like "(m)" and the operator's stop code like "KL1107", at the front.
+_STOP_CODE = re.compile(r"^(?:\([A-Za-z0-9]{1,3}\)\s*)?(?:[A-Z]{1,4}\d{2,6}[A-Z]?\s+(?=\S))?")
 
 
 def stop_display_name(name):
-    """'KL1082 SK METHODIST' -> 'SK METHODIST': drop the operator's stop code."""
+    """'KL1082 SK METHODIST' -> 'SK METHODIST' and '(m) KL1107 Dewan Tunku Canselor UM' ->
+    'Dewan Tunku Canselor UM': drop the marker and the operator's stop code."""
     return _STOP_CODE.sub("", (name or "").strip())
 
 
