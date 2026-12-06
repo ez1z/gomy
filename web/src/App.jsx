@@ -17,10 +17,21 @@ import { fetchHourly, chipRain, wetWalkMinutes } from "./weather.js";
 import { firstFocusable } from "./focus.js";
 import { PEEK_PX, sheetHeights, snapSheet, tapSheet } from "./sheet.js";
 import { price } from "./format.js";
-import { DEFAULT_STAY_MIN, MAX_STOPS, STAY_CHOICES, bestOrder, departAfter, moveStop, stayLabel } from "./stops.js";
+import { DEFAULT_STAY_MIN, MAX_STOPS, STAY_CHOICES, bestOrder, departAfter, moveStop, stayLabel, tripMinutes } from "./stops.js";
 
 const IDLE_PLAN = { status: "idle", result: null, error: null };
 const LOADING_PLAN = { status: "loading", result: null, error: null };
+const BUS_RETRIES = 4;
+const BUS_RETRY_MS = 5000;
+const sleep = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException("Aborted", "AbortError"));
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Aborted", "AbortError"));
+    }, { once: true });
+  });
 const MSG_LEG_BEFORE = "The part of the trip before this one has no route yet, so this part can't be timed.";
 
 // The element that had focus before a dialog or report opened, or null.
@@ -197,15 +208,29 @@ export default function App() {
     let depart = firstDepart;
     for (let k = start; k < n; k++) {
       let result;
-      try {
-        result = await planTrip(pts[k], pts[k + 1], prefs ?? DEFAULT_PREFS, rain, ctrl.signal, depart);
-      } catch (e) {
-        if (e?.name === "AbortError" || id !== requestId.current) return;
-        if (k === 0) pendingOption.current = null;
-        failFrom(k, e.message);
-        return;
+      // Bus times for a new area can still be loading on the server. Show what came back,
+      // then ask again a few times so the buses appear without another tap.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          result = await planTrip(pts[k], pts[k + 1], prefs ?? DEFAULT_PREFS, rain, ctrl.signal, depart);
+        } catch (e) {
+          if (e?.name === "AbortError" || id !== requestId.current) return;
+          if (result) break; // keep the answer we have
+          if (k === 0) pendingOption.current = null;
+          failFrom(k, e.message);
+          return;
+        }
+        if (id !== requestId.current) return;
+        if (!result?.bus_loading || attempt >= BUS_RETRIES) break;
+        const shown = result;
+        setLegPlans((old) => old.map((p, j) => (j === k ? { status: "done", result: shown, error: null } : p)));
+        try {
+          await sleep(BUS_RETRY_MS, ctrl.signal);
+        } catch {
+          return;
+        }
+        if (id !== requestId.current) return;
       }
-      if (id !== requestId.current) return;
       let sel = 0;
       if (k === 0 && pendingOption.current) {
         const want = pendingOption.current;
@@ -288,17 +313,18 @@ export default function App() {
     const local = resolveDepart(departChoice, departPick, departNow) ?? klLocalIso(departNow);
     return `${local}:00+08:00`;
   })();
-  const best = legPlans[0]?.status === "done" ? legPlans[0].result?.options?.[0] : null;
-  // With stops, the trip ends when the last part arrives, not the first.
-  const lastPlan = legPlans[legPlans.length - 1];
-  const tripEnd =
-    lastPlan?.status === "done" ? lastPlan.result?.options?.[legSel[legPlans.length - 1] ?? 0]?.arrive : undefined;
   const chosenOption = plan.status === "done" ? plan.result?.options?.[selected] : null;
-  // The planner's rain card follows the time picked now; the last plan only lends its length.
+  // The planner's rain card follows the time picked now and covers the whole trip, stops and
+  // stays included. Parts whose routes are back lend their length; the rest are guessed.
   const plannerArrive = (() => {
-    const s0 = Date.parse(best?.legs?.[0]?.start ?? ""), e0 = Date.parse(tripEnd ?? "");
-    if (!Number.isFinite(s0) || !Number.isFinite(e0) || e0 <= s0) return undefined;
-    return `${klLocalIso(new Date(Date.parse(departIso) + (e0 - s0)))}:00+08:00`;
+    const legMin = legPlans.map((lp, k) => {
+      const o = lp?.status === "done" ? lp.result?.options?.[legSel[k] ?? 0] : null;
+      const s = Date.parse(o?.legs?.[0]?.start ?? ""), e = Date.parse(o?.arrive ?? "");
+      return Number.isFinite(s) && Number.isFinite(e) && e > s ? (e - s) / 60000 : null;
+    });
+    const min = tripMinutes(points, ordered.map((st) => st.stay), legMin);
+    if (!min) return undefined;
+    return `${klLocalIso(new Date(Date.parse(departIso) + min * 60000))}:00+08:00`;
   })();
   const weatherKnown = plan.status === "done" && plan.result?.weather?.known;
 

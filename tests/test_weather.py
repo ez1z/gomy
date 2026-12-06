@@ -67,11 +67,15 @@ def test_distance_text():
 
 def test_hazard_texts_match_spec_examples():
     walk = {"mode": "walk", "km": 0.6, "covered_km": 0.2, "target": "Pasar Seni"}
-    assert _hazard_text("rain", "watch", kl_ts(17, 40), 1.0, walk) == (
+    assert _hazard_text("rain", "watch", kl_ts(17, 40), 80, walk) == (
         "Rain likely around 5:40pm on your 600 m walk to Pasar Seni. 200 m of it is covered.")
     open_walk = {**walk, "covered_km": 0.0}
-    assert _hazard_text("rain", "watch", kl_ts(17, 40), 1.0, open_walk) == (
+    assert _hazard_text("rain", "watch", kl_ts(17, 40), 80, open_walk) == (
         "Rain likely around 5:40pm on your 600 m walk to Pasar Seni.")
+    # a moderate chance is a chance, not "rain likely"
+    assert _hazard_text("rain", "watch", kl_ts(11, 25), 43, open_walk) == (
+        "Showers possible (43%) around 11:25am on your 600 m walk to Pasar Seni.")
+    assert _hazard_text("rain", "watch", kl_ts(11, 25), None, open_walk).startswith("Rain likely")
     assert _hazard_text("downpour", "warning", kl_ts(18), 9.0, {"mode": "ehail"}) == (
         "Heavy rain around 6pm. Roads may flood and rides may be slow.")
     assert _hazard_text("storm", "warning", kl_ts(18), None, open_walk) == (
@@ -88,7 +92,7 @@ def test_hazard_texts_match_spec_examples():
     assert _hazard_text("wind", "watch", kl_ts(16), 60.4, nine) == (
         "Strong gusts up to 60 km/h around 4pm.")
     # area versions name no walk
-    assert _hazard_text("rain", "watch", kl_ts(18), 1.0) == "Rain likely around 6pm."
+    assert _hazard_text("rain", "watch", kl_ts(18), 75) == "Rain likely around 6pm."
     assert _hazard_text("heat", "warning", kl_ts(14), 41) == (
         "Feels like 41°C around 2pm. Bring water and rest in the shade.")
 
@@ -456,6 +460,12 @@ def test_raining_flag_is_start_at_departure():
     assert res["weather"]["raining"] is True
     res, _, _ = walk_only({14: RAIN_HOUR}, depart=datetime(2026, 12, 5, 16, 0))
     assert res["weather"]["raining"] is False
+    # a moderate chance of a wet hour is "showers possible", and not "raining"
+    res, op, _ = walk_only({14: {**RAIN_HOUR, "prob": 43}})
+    assert res["weather"]["raining"] is False
+    assert res["weather"]["summary"] == "Showers possible from about 2pm (43% chance)"
+    assert all(h["text"].startswith("Showers possible (43%)")
+               for leg in op["legs"] for h in leg["hazards"] if h["kind"] == "rain")
 
 
 # ---- early-hours notice ----
@@ -497,3 +507,9 @@ def test_fixtures_end_to_end(monkeypatch):
     assert res["weather"]["summary"] == "Thunderstorm likely around 6pm"
     assert res["weather"]["level"] == "warning"
     assert op["weather_penalty"] > 0
+
+
+def test_rain_summary_and_raining_follow_the_chance():
+    from engine import _summary
+    assert _summary({"rain": ("watch", kl_ts(11), 43)}) == "Showers possible from about 11am (43% chance)"
+    assert _summary({"rain": ("watch", kl_ts(11), 70)}) == "Rain likely from about 11am"

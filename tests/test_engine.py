@@ -176,7 +176,7 @@ def test_names():
 def test_shape_and_train_option():
     res, _ = run()
     assert set(res) == {"options", "notices", "weather", "walk_limit_km", "depart",
-                        "depart_is_now"}
+                        "depart_is_now", "bus_loading"}
     assert res["walk_limit_km"] == 1.2
     assert res["depart"] == "2026-12-05T14:00:00+08:00" and res["depart_is_now"] is True
     assert res["weather"] == {"raining": False, "simulated": False, "known": True,

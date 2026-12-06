@@ -93,6 +93,7 @@ HAZE_PENALTY_MIN_PER_KM = {"watch": 5, "warning": 12}   # x walk km (cover does 
 RAIN_PROB_PCT = 50
 RAIN_MM = 0.3
 RAIN_SUPPORT_PCT = 35   # a wet weather code or a trace of rain counts only with this chance
+RAIN_LIKELY_PCT = 60    # below this chance rain is "showers possible", not "rain likely"
 DOWNPOUR_MM = 7.6
 RAIN_CODES = set(range(51, 68)) | {80, 81, 82} | set(range(95, 100))
 DOWNPOUR_CODES = {65, 67, 82}
@@ -404,7 +405,7 @@ NOTICE_MOBILITY = "Stairs, lifts and kerbs are not checked yet. Gomy only keeps 
 NOTICE_ACCESS_UNVERIFIED = "Step-free access is not verified. Gomy avoids known steps and narrow or uneven paths where it can."
 NOTICE_ACCESS_HAZARD = "Some routes include known steps or uneven surfaces. Check before you travel."
 NOTICE_EARLY = "Rapid KL trains run about 6am to midnight, so they may be closed now."
-NOTICE_BUS_LOADING = "Bus times for this area are still loading. Plan again in a minute to see buses."
+NOTICE_BUS_LOADING = "Bus times for this area are still loading. Gomy will add buses here as soon as they are ready."
 NOTICE_BUS_FAILED = "Bus times could not be loaded right now, so buses are left out."
 NOTICE_TRAINS_CLOSED = "Trains are closed at this hour (they run about 6am to midnight), so train routes are left out."
 TRAIN_CLOSED_HOURS = (0, 6)    # KL hours with no Rapid KL rail service
@@ -795,7 +796,7 @@ def _hour_hazards(f, a):
             out["downpour"] = ("warning", mm)
         if ((prob is not None and prob >= RAIN_PROB_PCT)
                 or (backed and ((mm is not None and mm >= RAIN_MM) or code in RAIN_CODES))):
-            out["rain"] = ("watch", mm)
+            out["rain"] = ("watch", prob)  # the value is the chance (None when unknown)
         for kind, key, th in (("heat", "feels", HEAT_C), ("uv", "uv", UV_INDEX),
                               ("wind", "gust", GUST_KMH)):
             if kind == "heat" and not f.get("is_day"):
@@ -925,6 +926,11 @@ def _aqi_word(aqi):
     return "unhealthy for sensitive groups"
 
 
+def _rain_likely(prob):
+    """A "rain" hour is called likely only at a high chance (or when the chance is unknown)."""
+    return prob is None or prob >= RAIN_LIKELY_PCT
+
+
 def _hazard_text(kind, level, at, value, ctx=None):
     """Hazard sentence. ctx: None for the area, {"mode": "ehail"}, or a walk
     {"mode": "walk", "km", "covered_km", "target"}."""
@@ -937,7 +943,8 @@ def _hazard_text(kind, level, at, value, ctx=None):
     if kind == "storm":
         return f"Thunderstorm likely around {t}. Avoid open walks and shelter indoors if you hear thunder."
     if kind in ("rain", "downpour"):
-        lead = "Rain likely" if kind == "rain" else "Heavy rain"
+        lead = ("Heavy rain" if kind == "downpour" else "Rain likely" if _rain_likely(value)
+                else f"Showers possible ({_half_up(value)}%)")
         if not walk:
             return f"{lead} around {t}."
         text = f"{lead} around {t} on your {distance_text(walk['km'])} walk to {walk['target']}."
@@ -973,7 +980,9 @@ def _summary(area):
     if kind == "downpour":
         return f"Heavy rain likely around {t}"
     if kind == "rain":
-        return f"Rain likely from about {t}"
+        if _rain_likely(val):
+            return f"Rain likely from about {t}"
+        return f"Showers possible from about {t} ({_half_up(val)}% chance)"
     if kind == "haze":
         return f"Hazy: AQI {_half_up(val)}"
     if kind == "heat":
@@ -1098,8 +1107,11 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
     wx = _TripWeather(services, simulated)
     wx.fetch([o, d])
     start_kinds = wx.hours([o], depart_ts, depart_ts + 1)[0][1]
-    raining = wx.known and bool({"rain", "downpour", "storm"} & set(start_kinds))
-    wet = bool(keep_dry and raining)
+    wet_start = wx.known and bool({"rain", "downpour", "storm"} & set(start_kinds))
+    wet = bool(keep_dry and wet_start)  # even a moderate chance favours drier routes
+    # "raining" (shown to people and the trip helper) only when rain is really likely
+    raining = wx.known and bool({"downpour", "storm"} & set(start_kinds)
+                                or ("rain" in start_kinds and _rain_likely(start_kinds["rain"][1])))
 
     # 1. candidates, ranked on straight-line estimates. A spec is (mode, a, b) for a street
     #    leg or ("train", rail_route_result, from_station, to_station).
@@ -1417,7 +1429,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
                **_area_weather(wx, o, d, depart_ts, end_ts)}
     return {"options": options, "notices": notices, "weather": weather,
             "walk_limit_km": limit, "depart": depart.isoformat(timespec="seconds"),
-            "depart_is_now": depart_is_now}
+            "depart_is_now": depart_is_now, "bus_loading": bus_state == "loading"}
 
 
 # ---- Citizen reports on routes ----
