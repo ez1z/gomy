@@ -319,13 +319,18 @@ def test_short_walk_only_kept_when_it_breaks_nothing_else():
 
 
 def test_mobility_cap_and_notice():
-    res, _ = run(prefs(mobility=True, walk="lots"))
+    res, _ = run(prefs(mobility=True, step_free=False, walk="lots"))
     assert res["walk_limit_km"] == 0.3
-    assert ("Stairs, lifts and kerbs are not checked yet. Gomy only keeps walking short."
-            in res["notices"])
+    assert engine.NOTICE_MOBILITY in res["notices"]
     res2, _ = run(prefs(mobility=False, walk="lots"))
     assert res2["walk_limit_km"] == 2.5
-    assert not any("Stairs" in n for n in res2["notices"])
+    assert engine.NOTICE_MOBILITY not in res2["notices"]
+
+
+def test_step_free_notice_replaces_mobility_notice():
+    res, _ = run(prefs(mobility=True, step_free=True, walk="lots"))
+    assert engine.NOTICE_MOBILITY not in res["notices"]
+    assert engine.NOTICE_ACCESS_UNVERIFIED in res["notices"]
 
 
 def test_trains_left_out_while_closed():

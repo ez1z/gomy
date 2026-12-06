@@ -1350,7 +1350,7 @@ def plan(olat, olon, dlat, dlon, prefs, services=None):
         notices.insert(0, NOTICE_UNROUTED)
     if not options:
         notices.append(NOTICE_NONE)
-    if mobility:
+    if mobility and not step_free:
         notices.append(NOTICE_MOBILITY)
     if bus_state == "loading":
         notices.append(NOTICE_BUS_LOADING)
