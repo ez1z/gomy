@@ -16,7 +16,7 @@ describe("prefs", () => {
 
   it("has the documented defaults", () => {
     expect(DEFAULT_PREFS).toEqual({
-      priority: "mix", walk: "some", keep_dry: true, mobility: false, train: true, bus: true, ehail: true, fewer_changes: false,
+      priority: "mix", walk: "some", keep_dry: true, mobility: false, step_free: false, train: true, bus: true, ehail: true, fewer_changes: false,
     });
   });
 
@@ -24,11 +24,13 @@ describe("prefs", () => {
     expect(loadPrefs()).toBeNull();
   });
 
-  it("round-trips saved prefs", () => {
-    const p = { ...DEFAULT_PREFS, priority: "budget", walk: "little", train: false };
+  it("round-trips saved prefs including step-free access", () => {
+    const p = { ...DEFAULT_PREFS, priority: "budget", walk: "little", train: false, step_free: true };
     savePrefs(p);
     expect(localStorage.getItem("gomy.prefs.v1")).not.toBeNull();
     expect(loadPrefs()).toEqual(p);
+    savePrefs({ ...p, step_free: false });
+    expect(loadPrefs().step_free).toBe(false);
   });
 
   it("returns null for corrupt data", () => {
@@ -40,9 +42,14 @@ describe("prefs", () => {
     expect(loadPrefs()).toBeNull();
   });
 
-  it("merges defaults into partial data", () => {
+  it("merges defaults into partial data, including step-free access", () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ priority: "fastest" }));
-    expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, priority: "fastest" });
+    expect(loadPrefs()).toEqual({ ...DEFAULT_PREFS, priority: "fastest", step_free: false });
+  });
+
+  it("defaults step_free when its saved value is corrupt", () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ step_free: "yes" }));
+    expect(loadPrefs()).toEqual(DEFAULT_PREFS);
   });
 
   it("falls back per key for invalid enum values", () => {

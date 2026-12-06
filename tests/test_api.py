@@ -25,6 +25,7 @@ def test_plan_passthrough_and_defaults(client, monkeypatch):
     prefs = calls[0][4]
     assert prefs["priority"] == "mix" and prefs["walk"] == "some"
     assert prefs["keep_dry"] is True and prefs["mobility"] is False
+    assert prefs["step_free"] is False
     assert prefs["train"] is True and prefs["ehail"] is True
     assert prefs["simulate_rain"] is False and prefs["fewer_changes"] is False
     assert prefs["depart"] is None and prefs["now"].utcoffset().total_seconds() == 8 * 3600
@@ -32,9 +33,10 @@ def test_plan_passthrough_and_defaults(client, monkeypatch):
 
 def test_plan_bool_params(client, monkeypatch):
     calls = _stub(monkeypatch)
-    client.get("/api/plan", params={**OK, "train": 0, "simulate_rain": "true", "fewer_changes": "true"})
+    client.get("/api/plan", params={**OK, "train": 0, "simulate_rain": "true",
+                                   "fewer_changes": "true", "step_free": "true"})
     assert calls[0][4]["train"] is False and calls[0][4]["simulate_rain"] is True
-    assert calls[0][4]["fewer_changes"] is True
+    assert calls[0][4]["fewer_changes"] is True and calls[0][4]["step_free"] is True
 
 
 def test_plan_rejects_bad_input(client, monkeypatch):

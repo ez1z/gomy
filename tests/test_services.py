@@ -219,6 +219,36 @@ def test_search_failure_raises(monkeypatch):
         services.search_places("KLCC")
 
 
+# ---- OSM walking access ----
+
+def test_osm_access_aggregates_tags_and_caches(monkeypatch):
+    calls = []
+    payload = {"elements": [
+        {"type": "way", "tags": {"highway": "steps"}},
+        {"type": "way", "tags": {"highway": "footway", "width": "1.0 m"}},
+        {"type": "way", "tags": {"highway": "path", "surface": "gravel"}},
+        {"type": "way", "tags": {"highway": "path", "wheelchair": "no"}},
+    ]}
+    monkeypatch.setattr(services, "http_get_json",
+                        lambda url, timeout=12: calls.append(url) or payload)
+    path = [[3.1, 101.7], [3.101, 101.701]]
+    expected = {"width_class": "narrow", "surface": "uneven", "steps": True}
+    assert services.osm_access(path) == expected
+    assert services.osm_access(path) == expected
+    assert len(calls) == 1
+    assert calls[0].startswith("https://overpass-api.de/api/interpreter?data=")
+
+
+def test_osm_access_failure_returns_none(monkeypatch):
+    def fail(url, timeout=12):
+        raise OSError("offline")
+
+    monkeypatch.setattr(services, "http_get_json", fail)
+    assert services.osm_access([[3.1, 101.7], [3.101, 101.701]]) is None
+    monkeypatch.setattr(services, "http_get_json", lambda url, timeout=12: {"elements": "bad"})
+    assert services.osm_access([[3.2, 101.7], [3.201, 101.701]]) is None
+
+
 # ---- covered walkways ----
 
 @pytest.fixture

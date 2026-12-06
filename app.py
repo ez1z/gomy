@@ -58,6 +58,7 @@ def plan(
     walk: Literal["little", "some", "lots"] = "some",
     keep_dry: bool = True,
     mobility: bool = False,
+    step_free: bool = False,
     train: bool = True,
     ehail: bool = True,
     bus: bool = True,
@@ -78,7 +79,7 @@ def plan(
         if depart > now + DEPART_MAX_AHEAD:
             raise HTTPException(422, "Pick a time within the next 3 days.")
     prefs = {"priority": priority, "walk": walk, "keep_dry": keep_dry,
-             "mobility": mobility, "train": train, "ehail": ehail, "bus": bus,
+             "mobility": mobility, "step_free": step_free, "train": train, "ehail": ehail, "bus": bus,
              "fewer_changes": fewer_changes, "simulate_rain": simulate_rain, "now": now, "depart": depart}
     result = engine.plan(olat, olon, dlat, dlon, prefs)
     paths = engine.walk_paths(result)
@@ -240,6 +241,7 @@ class TripPrefs(BaseModel):
     walk: Literal["little", "some", "lots"] = "some"
     keep_dry: bool = True
     mobility: bool = False
+    step_free: bool = False
     train: bool = True
     ehail: bool = True
     bus: bool = True
